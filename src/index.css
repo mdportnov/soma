@@ -433,13 +433,24 @@
   background: var(--card);
   color: var(--foreground);
 }
-.rdp-day_button:hover:not([disabled]) {
+.rdp-day:not(.rdp-selected) .rdp-day_button:hover:not([disabled]) {
   background: var(--muted);
 }
-.rdp-selected .rdp-day_button {
+.rdp-today:not(.rdp-selected) {
+  font-weight: 600;
+}
+.rdp-selected {
+  font-size: inherit;
+  font-weight: 600;
+}
+.rdp-selected .rdp-day_button,
+.rdp-selected .rdp-day_button:hover:not([disabled]) {
   background: var(--primary);
   color: var(--primary-foreground);
   border: none;
+}
+.rdp-selected .rdp-day_button:hover:not([disabled]) {
+  background: color-mix(in oklch, var(--primary) 88%, var(--foreground));
 }
 
 .medication-card.course-supplement {

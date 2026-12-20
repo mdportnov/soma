@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Segmented } from "@/components/ui/segmented";
 import { AlertTriangle, KeyRound, Loader2, Lock, ShieldCheck, XCircle } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { useKeychainStatus } from "@/hooks/useKeychainStatus";
@@ -65,8 +66,6 @@ export function EncryptionCard() {
       if (await run(enableKeychainEncryption, "dbEncryption.enabledToast")) setKeyOpen(true);
     })();
   };
-
-  const segment = (active: boolean): "secondary" | "ghost" => (active ? "secondary" : "ghost");
 
   return (
     <Card>
@@ -138,24 +137,14 @@ export function EncryptionCard() {
             <p className="text-xs text-muted-foreground">{t("dbEncryption.howItWorks")}</p>
 
             <Field label={t("dbEncryption.modeLabel")}>
-              <div className="flex w-fit rounded-lg border p-0.5">
-                <Button
-                  variant={segment(mode === "keychain")}
-                  size="sm"
-                  className="h-7 px-3"
-                  onClick={() => setMode("keychain")}
-                >
-                  {t("dbEncryption.modeKeychain")}
-                </Button>
-                <Button
-                  variant={segment(mode === "passphrase")}
-                  size="sm"
-                  className="h-7 px-3"
-                  onClick={() => setMode("passphrase")}
-                >
-                  {t("dbEncryption.modePassphrase")}
-                </Button>
-              </div>
+              <Segmented
+                value={mode}
+                onChange={setMode}
+                options={[
+                  { value: "keychain", label: t("dbEncryption.modeKeychain") },
+                  { value: "passphrase", label: t("dbEncryption.modePassphrase") },
+                ]}
+              />
             </Field>
             <p className="text-[11px] leading-relaxed text-muted-foreground">
               {mode === "passphrase"

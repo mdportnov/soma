@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Segmented } from "@/components/ui/segmented";
 import { Link } from "react-router-dom";
 import { recordRoute } from "@/db/search-index";
 import { CalendarRange, MoveHorizontal, Search, SlidersHorizontal } from "lucide-react";
@@ -14,7 +15,6 @@ import {
 import { PageHeader } from "@/components/app/PageHeader";
 import { Loading } from "@/components/app/Loading";
 import { EmptyState } from "@/components/app/EmptyState";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -144,19 +144,11 @@ export function Timeline() {
                 className="h-7 w-44 pl-8 text-xs"
               />
             </div>
-            <div className="flex rounded-lg border p-0.5">
-              {ranges.map((r) => (
-                <Button
-                  key={r.label}
-                  variant={range === r.months ? "secondary" : "ghost"}
-                  size="sm"
-                  className="h-7 px-2.5"
-                  onClick={() => setRange(r.months)}
-                >
-                  {r.label}
-                </Button>
-              ))}
-            </div>
+            <Segmented
+              value={range}
+              onChange={setRange}
+              options={ranges.map((r) => ({ value: r.months, label: r.label }))}
+            />
           </>
         }
       />

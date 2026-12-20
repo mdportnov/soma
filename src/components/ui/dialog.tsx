@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
+import { AutoHeight } from "./auto-height";
 import { Button } from "./button";
 
 type DialogProps = {
@@ -25,6 +26,40 @@ type DialogProps = {
 
 const FOCUSABLE =
   'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
+const TYPING_FIELD = [
+  "textarea",
+  "input:not([type])",
+  ...["text", "search", "number", "email", "tel", "url", "password"].map(
+    (type) => `input[type="${type}"]`,
+  ),
+]
+  .map((sel) => `${sel}:not([disabled]):not([readonly])`)
+  .join(",");
+
+// The last element focused outside any dialog: where focus returns on close
+// even when a field inside the dialog grabbed focus while it mounted.
+let lastFocusOutside: HTMLElement | null = null;
+if (typeof document !== "undefined") {
+  document.addEventListener("focusin", (e) => {
+    const el = e.target as HTMLElement | null;
+    if (el && !el.closest?.('[role="dialog"]')) lastFocusOutside = el;
+  });
+}
+
+/**
+ * Where focus lands when a dialog opens: a field that already took it
+ * (autoFocus), else the first field one types into, so a form or a search can
+ * be typed into at once, else the panel itself — never the close button.
+ */
+function initialFocus(panel: HTMLElement): HTMLElement {
+  const active = document.activeElement as HTMLElement | null;
+  if (active && active !== panel && panel.contains(active)) return active;
+  const field = Array.from(panel.querySelectorAll<HTMLElement>(TYPING_FIELD)).find(
+    (el) => el.offsetParent !== null,
+  );
+  return field ?? panel;
+}
 
 export function Dialog({
   open,
@@ -99,10 +134,10 @@ export function Dialog({
   // and restore it on close so keyboard users aren't dropped at the page top.
   React.useEffect(() => {
     if (!rendered || closing) return;
-    restoreFocusRef.current = document.activeElement as HTMLElement | null;
     const panel = panelRef.current;
-    const first = panel?.querySelector<HTMLElement>(FOCUSABLE);
-    (first ?? panel)?.focus();
+    const active = document.activeElement as HTMLElement | null;
+    restoreFocusRef.current = active && panel?.contains(active) ? lastFocusOutside : active;
+    if (panel) initialFocus(panel).focus({ preventScroll: true });
     return () => {
       restoreFocusRef.current?.focus?.();
     };
@@ -135,7 +170,7 @@ export function Dialog({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
         className={cn(
-          "absolute inset-0 bg-black/40 backdrop-blur-sm",
+          "absolute inset-0 bg-black/50",
           closing ? "animate-overlay-out" : "animate-overlay-in",
         )}
         onClick={requestClose}
@@ -181,10 +216,15 @@ export function Dialog({
             <X />
           </Button>
         </div>
-        {children}
+        {/* Height follows the content, so a section that appears or a list
+            that filters grows the dialog smoothly instead of snapping. The
+            negative margin gives focus rings room inside the clipping box. */}
+        <AutoHeight className="-m-1.5">
+          <div className="p-1.5">{children}</div>
+        </AutoHeight>
 
         {confirmDiscard && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center rounded-xl bg-card/90 p-6 backdrop-blur-sm">
+          <div className="absolute inset-0 z-20 flex items-center justify-center rounded-xl bg-card/95 p-6">
             <div className="w-full max-w-sm rounded-lg border bg-card p-5 text-center shadow-lg">
               <p className="text-sm font-semibold">{t("dialog.discardTitle")}</p>
               <p className="mt-1 text-xs text-muted-foreground">{t("dialog.discardBody")}</p>

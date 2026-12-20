@@ -94,7 +94,7 @@ export function Onboarding({ profileId, onDone }: { profileId: number; onDone: (
 
       {/* Language is a setting, not part of the centered flow — pin it to the corner. */}
       <div
-        className="absolute right-6 top-6 z-10 flex rounded-lg border bg-card/60 p-0.5 backdrop-blur"
+        className="absolute right-6 top-6 z-10 flex rounded-lg border bg-card p-0.5"
         aria-label={t("onboarding.language")}
       >
         {(["en", "ru"] as const).map((l) => (

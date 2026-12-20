@@ -149,12 +149,19 @@ because it is the only place where "slowly fading" _is_ the message.
   stay: a local query usually settles before it, and a spinner that flashes
   for one frame is worse than none.
 
-## Layout animations, the three exceptions
+## Layout animations, the four exceptions
 
 1. `Collapsible` / `TimelinePanel`: `grid-template-rows: 0fr → 1fr` (slow).
    The only way to reveal an auto-height region; one element, bounded.
-2. `AutoHeight`: `height` (slow), wizard step swaps. Same reason.
+2. `AutoHeight`: `height` (slow), wizard step swaps and every dialog body —
+   `Dialog` wraps its children in it, so a section that appears, a list that
+   filters or a step that swaps resizes the dialog smoothly instead of
+   snapping. Content inside fades in (`animate-reveal` / `animate-fade-in`)
+   while the frame grows around it.
 3. `useLeaving` with `collapse`: `height → 0` on the departing row.
+4. `Segmented`: the thumb behind the active option slides (`transform`) and
+   resizes (`width`/`height`, base) to the next option. One small box, no
+   text inside it, so the size change does not reflow anything.
 
 Anything else that needs layout to move should be reconsidered.
 

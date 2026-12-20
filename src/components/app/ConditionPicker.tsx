@@ -140,7 +140,7 @@ export function ConditionPicker({
   if (value) {
     const entry = getCondition(value.catalogId);
     return (
-      <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2">
+      <div className="flex animate-reveal items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2">
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">
             {entry ? conditionName(entry, lang) : value.name}
@@ -210,7 +210,7 @@ export function ConditionPicker({
               setCategory(null);
             }
           }}
-          className="h-10 w-full rounded-md border border-input bg-card pl-9 pr-9 text-sm placeholder:text-muted-foreground/70"
+          className="h-10 w-full rounded-md border border-input bg-card pl-9 pr-9 text-sm transition-colors placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
         />
         {(query || category) && (
           <button
@@ -229,7 +229,7 @@ export function ConditionPicker({
       </div>
 
       {!trimmed && !category && (
-        <div className="space-y-2.5">
+        <div className="animate-fade-in space-y-2.5">
           <ChipGroup title={t("conditions.common")}>
             {COMMON[course].map((id) => {
               const entry = getCondition(id)!;
@@ -263,14 +263,14 @@ export function ConditionPicker({
         <button
           type="button"
           onClick={() => setCategory(null)}
-          className="text-xs text-muted-foreground hover:text-foreground"
+          className="animate-fade-in text-xs text-muted-foreground hover:text-foreground"
         >
           ← {t(`conditions.categories.${category}`)}
         </button>
       )}
 
       {trimmed && existing && !exactTop && (
-        <p className="rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-400">
+        <p className="animate-reveal rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-400">
           {t("conditions.alreadyExists", {
             name: existing.kind === "catalog" ? conditionName(existing.entry, lang) : existing.name,
           })}
@@ -282,7 +282,7 @@ export function ConditionPicker({
           ref={listRef}
           id={listId}
           role="listbox"
-          className="max-h-64 overflow-y-auto rounded-md border bg-card p-1"
+          className="max-h-64 animate-fade-in overflow-y-auto rounded-md border bg-card p-1"
         >
           {rows.map((row, i) => {
             const isAdd = row.type === "add";
@@ -366,7 +366,7 @@ function Chip({
       type="button"
       onClick={onClick}
       className={cn(
-        "rounded-full border px-2.5 py-0.5 text-xs transition-colors hover:border-foreground/30 hover:bg-muted",
+        "press rounded-full border px-2.5 py-0.5 text-xs transition-colors hover:border-foreground/30 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
         muted ? "text-muted-foreground" : "text-foreground",
       )}
     >

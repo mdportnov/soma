@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
+import { AiConnect } from "@/components/app/AiConnect";
 import { useApp } from "@/app/AppContext";
 import { useQuery } from "@/hooks/useQuery";
 import { findDuplicatePanelsForImport, listBiomarkers, listMedications } from "@/db/repos";
@@ -177,26 +178,24 @@ export function ImportWizard() {
           nav={{ leaf: t("breadcrumb.importWizard"), fallback: sectionCrumb }}
           title={t("importWizard.title")}
         />
-        <Card className="mx-auto max-w-lg">
-          <CardContent className="flex flex-col items-center py-10 text-center">
-            <div className="mb-3 flex size-11 items-center justify-center rounded-full bg-secondary">
-              <Sparkles className="size-5 text-secondary-foreground" />
+        {textOnly ? (
+          <div className="flex max-w-2xl animate-reveal items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
+            <Sparkles className="mt-0.5 size-4 shrink-0 text-amber-500" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium">{t("importWizard.textOnlyTitle")}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {t("importWizard.textOnlyDescription", { model: aiSettings.modelId })}
+              </p>
             </div>
-            <p className="text-sm font-medium">
-              {textOnly ? t("importWizard.textOnlyTitle") : t("importWizard.aiDisabledTitle")}
-            </p>
-            <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-              {textOnly
-                ? t("importWizard.textOnlyDescription", { model: aiSettings.modelId })
-                : t("importWizard.aiDisabledDescription")}
-            </p>
-            <Link to={settingsPath("ai")} className="mt-4">
-              <Button>
+            <Link to={settingsPath("ai")}>
+              <Button size="sm" variant="outline">
                 <SettingsIcon /> {t("importWizard.openSettings")}
               </Button>
             </Link>
-          </CardContent>
-        </Card>
+          </div>
+        ) : (
+          <AiConnect onConnected={reloadBoot} />
+        )}
       </>
     );
   }

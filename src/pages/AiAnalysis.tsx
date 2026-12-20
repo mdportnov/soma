@@ -15,11 +15,11 @@ import {
   Plus,
   RefreshCw,
   Send,
-  Settings as SettingsIcon,
   Sparkles,
   Square,
   X,
 } from "lucide-react";
+import { AiConnect } from "@/components/app/AiConnect";
 import { useApp } from "@/app/AppContext";
 import { useQuery } from "@/hooks/useQuery";
 import { staggerDelay } from "@/lib/motion";
@@ -76,11 +76,9 @@ import { ToolCallList, toolCallFromEvent, type ToolCallView } from "@/components
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip } from "@/components/ui/tooltip";
-import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { formatTime } from "@/lib/utils";
-import { settingsPath } from "@/lib/settings-navigation";
 import { deriveThreadTitle } from "@/db/chat-threads";
 
 const MAX_AGENT_MESSAGES = 40;
@@ -132,7 +130,11 @@ export function AiAnalysis() {
 
   // Provider + safety capsule are per profile; the thread is loaded separately
   // so switching chats never re-reads the whole record.
-  const { data: boot, loading } = useQuery(async () => {
+  const {
+    data: boot,
+    loading,
+    reload: reloadBoot,
+  } = useQuery(async () => {
     const [provider, context] = await Promise.all([
       getConfiguredProvider(),
       buildHealthContext(profileId),
@@ -415,22 +417,7 @@ export function AiAnalysis() {
     return (
       <>
         <PageHeader title={t("aiAnalysis.title")} description={t("aiAnalysis.description")} />
-        <Card className="mx-auto max-w-lg">
-          <CardContent className="flex flex-col items-center py-10 text-center">
-            <div className="mb-3 flex size-11 items-center justify-center rounded-full bg-secondary">
-              <Sparkles className="size-5 text-secondary-foreground" />
-            </div>
-            <p className="text-sm font-medium">{t("aiAnalysis.stubTitle")}</p>
-            <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-              {t("aiAnalysis.stubDescription")}
-            </p>
-            <Link to={settingsPath("ai")} className="mt-4">
-              <Button>
-                <SettingsIcon /> {t("aiAnalysis.openSettings")}
-              </Button>
-            </Link>
-          </CardContent>
-        </Card>
+        <AiConnect onConnected={reloadBoot} />
       </>
     );
   }

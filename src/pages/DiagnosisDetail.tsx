@@ -8,13 +8,16 @@ import { Loading } from "@/components/app/Loading";
 import { EmptyState } from "@/components/app/EmptyState";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDate } from "@/lib/utils";
+import { formatDate, todayISO } from "@/lib/utils";
+import { diagnosisLabel } from "@/lib/condition-search";
+import { episodeDays } from "@/lib/illness";
+import { pluralForm } from "@/lib/plural";
 import { useI18n } from "@/lib/i18n";
 
 export function DiagnosisDetail() {
   const { id } = useParams();
   const diagnosisId = Number(id);
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
 
   const { data, loading } = useQuery(async () => {
     const diagnosis = await getDiagnosis(diagnosisId);
@@ -49,11 +52,18 @@ export function DiagnosisDetail() {
     });
   }
 
+  const episode = diagnosis.kind === "episode";
+  const days = episodeDays(
+    diagnosis.date,
+    diagnosis.status === "active" ? null : diagnosis.resolvedDate,
+    todayISO(),
+  );
+
   return (
     <>
       <PageHeader
-        nav={{ leaf: diagnosis.name, selectable: true }}
-        title={diagnosis.name}
+        nav={{ leaf: diagnosisLabel(diagnosis, lang), selectable: true }}
+        title={diagnosisLabel(diagnosis, lang)}
         description={diagnosis.icdCode ? `ICD ${diagnosis.icdCode}` : undefined}
         actions={
           <Badge
@@ -65,7 +75,9 @@ export function DiagnosisDetail() {
                   : "secondary"
             }
           >
-            {t(`status.${diagnosis.status}`)}
+            {episode && diagnosis.status === "active"
+              ? t("illness.ill")
+              : t(`status.${diagnosis.status}`)}
           </Badge>
         }
       />
@@ -76,7 +88,16 @@ export function DiagnosisDetail() {
         </CardHeader>
         <CardContent>
           <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-            <DetailRow label={t("diagnoses.fields.diagnosis")} value={formatDate(diagnosis.date)} />
+            <DetailRow
+              label={t(episode ? "illness.fields.start" : "diagnoses.fields.diagnosis")}
+              value={formatDate(diagnosis.date)}
+            />
+            {episode && (
+              <DetailRow
+                label={t("illness.fields.duration")}
+                value={t(`illness.days.${pluralForm(lang, days)}`, { n: String(days) })}
+              />
+            )}
             {diagnosis.icdCode && (
               <DetailRow label={t("diagnoses.fields.icd")} value={diagnosis.icdCode} />
             )}
@@ -86,7 +107,7 @@ export function DiagnosisDetail() {
             />
             {diagnosis.resolvedDate && (
               <DetailRow
-                label={t("diagnoses.fields.resolvedDate")}
+                label={t(episode ? "illness.fields.end" : "diagnoses.fields.resolvedDate")}
                 value={formatDate(diagnosis.resolvedDate)}
               />
             )}

@@ -698,6 +698,16 @@ export const diagnosis = sqliteTable(
     /** Set when status becomes resolved/remission; informational, user-editable. */
     resolvedDate: text("resolved_date"),
     visitId: integer("visit_id").references(() => visit.id),
+    /**
+     * "episode": a bout of illness with a start and an end (a cold, the flu,
+     * mycoplasma) — `date` is when it began, `resolvedDate` when it passed,
+     * status active while still ill. "condition": a lasting diagnosis.
+     */
+    kind: text("kind", { enum: ["condition", "episode"] })
+      .notNull()
+      .default("condition"),
+    /** Entry id in the built-in condition catalog (`src/content/conditions.ts`); null for free text. */
+    catalogId: text("catalog_id"),
   },
   (t) => [index("diagnosis_profile_idx").on(t.profileId)],
 );

@@ -60,6 +60,8 @@ export type DigestLabels = {
   flagged: (count: number) => string;
   biomarkers: (count: number) => string;
   diagnoses: (count: number, names: string) => string;
+  /** Ongoing bouts of illness: names and the day of the longest one (1 = started today). */
+  illness: (names: string, day: number) => string;
   medicationsEnding: (count: number, names: string) => string;
   vaccines: (count: number) => string;
   review: (count: number) => string;
@@ -113,8 +115,24 @@ export function buildDashboardDigest(input: DigestInput, labels: DigestLabels): 
     });
   }
 
-  // Active diagnoses — names listed, capped so the row stays one line.
-  const activeDx = diagnoses.filter((d) => d.status === "active");
+  // Being ill right now comes first: it is what the person is dealing with today.
+  const ill = diagnoses.filter((d) => d.status === "active" && d.kind === "episode");
+  if (ill.length) {
+    const firstDay = ill.map((d) => d.date).sort()[0];
+    attention.push({
+      type: "diagnosis",
+      severity: "watch",
+      label: labels.illness(
+        ill.map((d) => d.name).join(", "),
+        Math.max(1, daysBetween(firstDay, today) + 1),
+      ),
+      route: "/diagnoses",
+      count: ill.length,
+    });
+  }
+
+  // Active lasting diagnoses — names listed, capped so the row stays one line.
+  const activeDx = diagnoses.filter((d) => d.status === "active" && d.kind !== "episode");
   if (activeDx.length) {
     const names = activeDx.map((d) => d.name).join(", ");
     attention.push({

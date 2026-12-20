@@ -126,6 +126,8 @@ function diagnosis(over: Partial<Diagnosis> = {}): Diagnosis {
     notes: null,
     resolvedDate: null,
     visitId: null,
+    kind: "condition",
+    catalogId: null,
     ...over,
   };
 }

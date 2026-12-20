@@ -135,6 +135,7 @@ export function Dashboard() {
         count === 1
           ? t("dashboard.attention.diagnosesOne", { names })
           : t("dashboard.attention.diagnosesMany", { count: String(count), names }),
+      illness: (names, day) => t("dashboard.attention.illness", { names, day: String(day) }),
       medicationsEnding: (count, names) =>
         count === 1
           ? t("dashboard.attention.medsEndingOne", { names })

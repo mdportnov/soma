@@ -1,3 +1,4 @@
+import { catalogMatch } from "@/lib/condition-search";
 import {
   getChatChangeSet,
   getChatMessage,
@@ -318,16 +319,18 @@ function appendDomainStatement(
   }
   if (change.kind === "create_diagnosis") {
     return insert(statements, {
-      sql: "INSERT INTO diagnosis (profile_id, name, icd_code, date, status, notes, resolved_date, visit_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      sql: "INSERT INTO diagnosis (profile_id, name, icd_code, date, status, notes, resolved_date, visit_id, kind, catalog_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       params: [
         profileId,
         change.name,
-        change.icdCode ?? null,
+        change.icdCode ?? catalogMatch(change.name)?.icd ?? null,
         change.date,
         change.status,
         change.notes ?? null,
         change.resolvedDate ?? null,
         change.visitDraftRef ? requiredDraftRef(draftRefs, change.visitDraftRef) : null,
+        change.illnessEpisode ? "episode" : "condition",
+        catalogMatch(change.name)?.id ?? null,
       ],
     });
   }

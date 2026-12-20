@@ -75,6 +75,8 @@ const diagnosis = z.object({
   status: z.enum(["active", "remission", "resolved"]),
   resolvedDate: isoDate.nullable().optional(),
   notes: optionalText,
+  /** A bout of illness (a cold, the flu) rather than a lasting diagnosis. */
+  illnessEpisode: z.boolean().optional(),
   assertionType,
 });
 

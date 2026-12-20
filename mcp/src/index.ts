@@ -22,6 +22,7 @@ import {
   weightLog,
 } from "../../src/db/schema";
 import { computeResultFlag, convertToDefaultUnit } from "../../src/lib/units";
+import { catalogMatch } from "../../src/lib/condition-search";
 import { antigenIdsOf, certificateReminderKey, isSuperseded } from "../../src/lib/vaccine-schedule";
 import {
   ATTACHMENT_ENTITY_TYPES,
@@ -1751,7 +1752,7 @@ server.registerTool(
   {
     title: "List diagnoses",
     description:
-      "Lists diagnoses with status (active / remission / resolved), ICD code, dates and the linked visit if any. Call this before add_diagnosis to avoid duplicates and before update_diagnosis_status to find the id.",
+      "Lists diagnoses and bouts of illness (kind 'episode': date = fell ill, resolvedDate = recovered) with status (active / remission / resolved), ICD code, dates and the linked visit if any. Call this before add_diagnosis to avoid duplicates and before update_diagnosis_status to find the id.",
     inputSchema: {
       profileId: z.number().int().optional(),
       status: z.enum(["active", "remission", "resolved", "all"]).default("all"),
@@ -1779,7 +1780,7 @@ server.registerTool(
   {
     title: "Add diagnosis",
     description:
-      "Records a diagnosis. Refuses a duplicate of an active diagnosis with the same name — change its status with update_diagnosis_status instead. Pass visitId (from add_visit/list_visits) when the diagnosis was made at a known appointment. Only record a clinician-stated or user-stated diagnosis; never infer one from symptoms or labs. Set dryRun=true to preview.",
+      "Records a diagnosis or a bout of illness. For an illness the user had or has (a cold, the flu, COVID, mycoplasma, a stomach bug) pass kind='episode' with date = when it began and, once over, status='resolved' with resolvedDate = when it passed; a lasting condition is kind='condition' (default). A name matching the built-in illness catalog (any language, common aliases such as 'простуда' or 'ОРВИ') is linked to it and its ICD code is filled when icdCode is omitted. Refuses a duplicate of an active diagnosis with the same name — change its status with update_diagnosis_status instead. Pass visitId (from add_visit/list_visits) when the diagnosis was made at a known appointment. Only record a clinician-stated or user-stated diagnosis; never infer one from symptoms or labs. Set dryRun=true to preview.",
     inputSchema: {
       profileId: z.number().int().optional(),
       name: z.string().min(1).describe("Diagnosis name as stated, e.g. 'Acne vulgaris'"),
@@ -1793,10 +1794,27 @@ server.registerTool(
         .describe("When it resolved / went into remission; only with a non-active status"),
       notes: z.string().optional(),
       visitId: z.number().int().optional().describe("Visit where this was diagnosed"),
+      kind: z
+        .enum(["condition", "episode"])
+        .default("condition")
+        .describe(
+          "'episode' for a bout of illness with a start and an end, 'condition' for a lasting diagnosis",
+        ),
       dryRun: z.boolean().default(false),
     },
   },
-  async ({ profileId, name, icdCode, date, status, resolvedDate, notes, visitId, dryRun }) => {
+  async ({
+    profileId,
+    name,
+    icdCode,
+    date,
+    status,
+    resolvedDate,
+    notes,
+    visitId,
+    kind,
+    dryRun,
+  }) => {
     const w = beginWrite(profileId);
     if (!w.ok) return w.result;
     const today = todayIso();
@@ -1829,15 +1847,18 @@ server.registerTool(
       }
     }
 
+    const entry = catalogMatch(name);
     const row = {
       profileId: w.pid,
       name,
-      icdCode: icdCode ?? null,
+      icdCode: icdCode ?? entry?.icd ?? null,
       date,
       status,
       resolvedDate: resolvedDate ?? null,
       notes: notes ?? null,
       visitId: visitId ?? null,
+      kind,
+      catalogId: entry?.id ?? null,
     };
     if (dryRun) return ok({ saved: false, dryRun: true, row });
 

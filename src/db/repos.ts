@@ -1963,7 +1963,8 @@ export async function getEmergencyCard(profileId: number): Promise<EmergencyCard
     resolvedAllergies: allergies.filter((a) => a.status === "resolved").sort(bySeverity),
     activeMedications: meds.filter((m) => m.endDate == null && !m.asNeeded),
     asNeededMedications: meds.filter((m) => m.endDate == null && m.asNeeded),
-    activeDiagnoses: diagnoses.filter((d) => d.status === "active"),
+    // Lasting conditions only: a cold someone forgot to close is not emergency information.
+    activeDiagnoses: diagnoses.filter((d) => d.status === "active" && d.kind !== "episode"),
     recentVaccines: [...vaccines].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5),
   };
 }

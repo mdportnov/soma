@@ -139,6 +139,7 @@ export const INDEX_NEUTRAL_WRITERS: Record<string, string> = {
   supersedeOpenChangeSets: "chat_change_set is a draft, not an indexed record",
   createChatChangeSet: "change sets and their items are proposals, not records",
   setChangeItemSelected: "selection state of a proposed change",
+  replaceChangeSetItems: "an edited proposal, not a record",
   discardChatChangeSet: "change-set status only",
   markChatChangeSetCommitted:
     "change-set status only — the records it created were written through the repo functions above",

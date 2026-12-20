@@ -34,7 +34,7 @@ Rules that follow from the palette:
   soft curve by default (`--default-transition-duration` in `@theme`). Do not
   put `duration-150`/`duration-200` on call sites; use a token if you need
   another clock: `duration-[var(--motion-slow)]`.
-- Only `opacity` and `transform` are animated, with three named exceptions
+- Only `opacity` and `transform` are animated, with five named exceptions
   below. WKWebView composites those off the main thread; anything else
   re-lays out on every frame.
 
@@ -149,7 +149,7 @@ because it is the only place where "slowly fading" _is_ the message.
   stay: a local query usually settles before it, and a spinner that flashes
   for one frame is worse than none.
 
-## Layout animations, the four exceptions
+## Layout animations, the five exceptions
 
 1. `Collapsible` / `TimelinePanel`: `grid-template-rows: 0fr → 1fr` (slow).
    The only way to reveal an auto-height region; one element, bounded.
@@ -162,8 +162,25 @@ because it is the only place where "slowly fading" _is_ the message.
 4. `Segmented`: the thumb behind the active option slides (`transform`) and
    resizes (`width`/`height`, base) to the next option. One small box, no
    text inside it, so the size change does not reflow anything.
+5. Soma AI thread panel: the aside animates `width` (slow) when shown or
+   hidden, while its content keeps a fixed width and slides (`transform`), so
+   only the transcript column reflows, once, instead of every row inside.
 
 Anything else that needs layout to move should be reconsidered.
+
+## Soma AI
+
+- The mark (`SomaMark`) is an SVG of three overlapping cells around a core.
+  Idle it breathes and turns slowly; while the assistant thinks it turns
+  faster and a satellite circles it. Reduced motion freezes it.
+- Opening another chat fades the transcript out (quick, `ease-in-firm`),
+  swaps the messages while invisible and fades the new chat in (base), already
+  scrolled to its latest message. History that loads with a chat never plays
+  the bubble entrance; a just-sent question grows from the composer corner
+  (`animate-message-in`), and an answer that replaces its own streamed text
+  appears without a second entrance.
+- The thread list is a FLIP list: a new chat slides in at the top while the
+  rest move down.
 
 ## Reduced motion
 

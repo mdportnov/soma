@@ -122,6 +122,8 @@
   --animate-rise-in: rise-in var(--motion-slow) var(--ease-out-soft) both;
   --animate-fade-in: fade-in var(--motion-base) var(--ease-out-soft) both;
   --animate-toast-in: toast-in var(--motion-base) var(--ease-out-soft) both;
+  --animate-message-in: message-in var(--motion-slow) var(--ease-out-soft) both;
+  --animate-typing-dot: typing-dot 1.1s ease-in-out infinite;
   --animate-toast-out: toast-out var(--motion-quick) var(--ease-in-firm) both;
 }
 
@@ -189,6 +191,89 @@
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+/* A sent chat message: grows out of the composer's corner. */
+@keyframes message-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+    transform-origin: bottom right;
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* "Thinking" dots in the assistant chat. */
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: none;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+/* Soma AI mark (components/chat/SomaMark.tsx). Every part turns around the
+   centre of its 48-unit box; "fast" is the thinking state. */
+.soma-mark-spin,
+.soma-mark-orbit,
+.soma-mark-breathe,
+.soma-mark-core {
+  transform-box: view-box;
+  transform-origin: 24px 24px;
+}
+.soma-mark-spin {
+  animation: soma-spin 14s linear infinite;
+}
+.soma-mark-spin.soma-mark-fast {
+  animation: soma-spin 2.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+.soma-mark-breathe {
+  animation: soma-breathe 4.2s ease-in-out infinite;
+}
+.soma-mark-breathe.soma-mark-fast {
+  animation-duration: 1.3s;
+}
+.soma-mark-core {
+  animation: soma-core 4.2s ease-in-out infinite;
+}
+.soma-mark-core.soma-mark-fast {
+  animation-duration: 1.3s;
+}
+.soma-mark-orbit {
+  animation: soma-spin 1.6s linear infinite;
+}
+@keyframes soma-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes soma-breathe {
+  0%,
+  100% {
+    transform: scale(0.88);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+@keyframes soma-core {
+  0%,
+  100% {
+    transform: scale(0.9);
+  }
+  50% {
+    transform: scale(1.15);
   }
 }
 
@@ -358,6 +443,7 @@
   .page-enter > *,
   .animate-fade-in,
   .animate-reveal,
+  .animate-message-in,
   .animate-rise-in,
   .animate-popover-in,
   .animate-dialog-in,

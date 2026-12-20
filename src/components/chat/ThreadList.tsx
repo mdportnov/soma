@@ -27,6 +27,7 @@ import { useI18n } from "@/lib/i18n";
 import { pluralForm } from "@/lib/plural";
 import { cn, formatDate, uiLocale } from "@/lib/utils";
 import { groupThreads, relativeActivity } from "./thread-groups";
+import { MOTION_KEY_ATTR, useListMotion } from "@/hooks/useListMotion";
 
 /** Debounce for the search box — local SQLite answers in ms, this only stops a rebuild per keystroke. */
 const SEARCH_DEBOUNCE_MS = 150;
@@ -181,6 +182,11 @@ export function ThreadList(props: ThreadListProps) {
   const active = (threads ?? []).filter((thread) => thread.status === "active");
   const archived = (threads ?? []).filter((thread) => thread.status === "archived");
   const groups = groupThreads(active);
+  const motionKeys = [
+    ...groups.flatMap((group) => group.threads.map((thread) => String(thread.id))),
+    ...(archiveOpen ? archived.map((thread) => String(thread.id)) : []),
+  ];
+  const motionRef = useListMotion<HTMLDivElement>(motionKeys);
 
   const renderRow = (thread: ChatThreadSummary) => {
     const current = thread.id === props.currentId;
@@ -207,8 +213,9 @@ export function ThreadList(props: ThreadListProps) {
     return (
       <div
         key={thread.id}
+        {...{ [MOTION_KEY_ATTR]: String(thread.id) }}
         className={cn(
-          "group relative rounded-md",
+          "group relative rounded-md transition-colors",
           current ? "bg-muted" : "hover:bg-muted/60",
           current &&
             "before:absolute before:top-2 before:bottom-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary",
@@ -235,7 +242,7 @@ export function ThreadList(props: ThreadListProps) {
             onDoubleClick={() => setRenamingId(thread.id)}
             onKeyDown={(e) => onRowKey(e, thread)}
             className={cn(
-              "flex w-full flex-col gap-0.5 rounded-md px-2.5 py-2 pr-8 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              "flex w-full flex-col gap-0.5 rounded-md px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
               blocked && "cursor-not-allowed opacity-60",
             )}
           >
@@ -250,7 +257,12 @@ export function ThreadList(props: ThreadListProps) {
               </span>
               <time
                 dateTime={thread.updatedAt}
-                className="shrink-0 text-[11px] text-muted-foreground"
+                className={cn(
+                  "shrink-0 text-[11px] text-muted-foreground transition-opacity",
+                  menuId === thread.id
+                    ? "opacity-0"
+                    : "group-hover:opacity-0 group-focus-within:opacity-0",
+                )}
                 title={formatDate(thread.updatedAt)}
               >
                 {relativeActivity(thread.updatedAt, uiLocale(), new Date(), formatDate)}
@@ -265,7 +277,7 @@ export function ThreadList(props: ThreadListProps) {
           </button>
         )}
         {!renaming && (
-          <div data-thread-menu className="absolute top-1.5 right-1.5">
+          <div data-thread-menu className="absolute top-1.5 right-1">
             <button
               type="button"
               aria-label={t("aiAnalysis.threads.menu")}
@@ -377,30 +389,32 @@ export function ThreadList(props: ThreadListProps) {
               : t("aiAnalysis.threads.empty")}
           </p>
         )}
-        {groups.map((group) => (
-          <section key={group.key} className="mb-2">
-            <h3 className="px-2.5 pt-2 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
-              {t(`aiAnalysis.threads.${group.key}`)}
-            </h3>
-            <div className="space-y-0.5">{group.threads.map(renderRow)}</div>
-          </section>
-        ))}
-        {archived.length > 0 && (
-          <section className="mb-2">
-            <button
-              type="button"
-              onClick={() => setArchiveOpen((v) => !v)}
-              aria-expanded={archiveOpen}
-              className="flex w-full items-center gap-1 px-2.5 pt-2 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase hover:text-foreground"
-            >
-              <ChevronDown
-                className={cn("size-3 transition-transform", !archiveOpen && "-rotate-90")}
-              />
-              {t("aiAnalysis.threads.archived")} ({archived.length})
-            </button>
-            {archiveOpen && <div className="space-y-0.5">{archived.map(renderRow)}</div>}
-          </section>
-        )}
+        <div ref={motionRef}>
+          {groups.map((group) => (
+            <section key={group.key} className="mb-2">
+              <h3 className="px-2.5 pt-2 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+                {t(`aiAnalysis.threads.${group.key}`)}
+              </h3>
+              <div className="space-y-0.5">{group.threads.map(renderRow)}</div>
+            </section>
+          ))}
+          {archived.length > 0 && (
+            <section className="mb-2">
+              <button
+                type="button"
+                onClick={() => setArchiveOpen((v) => !v)}
+                aria-expanded={archiveOpen}
+                className="flex w-full items-center gap-1 px-2.5 pt-2 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase hover:text-foreground"
+              >
+                <ChevronDown
+                  className={cn("size-3 transition-transform", !archiveOpen && "-rotate-90")}
+                />
+                {t("aiAnalysis.threads.archived")} ({archived.length})
+              </button>
+              {archiveOpen && <div className="space-y-0.5">{archived.map(renderRow)}</div>}
+            </section>
+          )}
+        </div>
       </div>
     </div>
   );

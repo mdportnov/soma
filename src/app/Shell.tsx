@@ -134,6 +134,9 @@ function ShellFrame() {
   // Routes that own the whole main area instead of scrolling with the page:
   // the chat transcript scrolls inside itself and the composer stays pinned.
   const fillsViewport = location.pathname === "/assistant";
+  // The chat keeps its thread in the query string; switching threads must not
+  // re-mount (and re-animate) the whole page, only swap the transcript.
+  const pageKey = fillsViewport ? location.pathname : location.key;
   const navType = useNavigationType();
   const navigate = useNavigate();
   const { canGoBack, canGoForward } = useHistoryControls();
@@ -464,7 +467,7 @@ function ShellFrame() {
             while the page resolves its query. Scroll restoration is handled
             imperatively on <main> above. */}
         <div
-          key={`${location.key}:${retryNonce}`}
+          key={`${pageKey}:${retryNonce}`}
           ref={pageRef}
           data-motion={pageMotion}
           className={cn(

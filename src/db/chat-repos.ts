@@ -710,3 +710,39 @@ export async function markChatChangeSetCommitted(id: number): Promise<void> {
 export async function markChatChangeSetFailed(id: number): Promise<void> {
   await db.update(chatChangeSet).set({ status: "failed" }).where(eq(chatChangeSet.id, id));
 }
+
+/**
+ * Rewrites an open set's items after the user edited one of them and the whole
+ * set was validated again. Selection is the user's and is kept as it was.
+ */
+export async function replaceChangeSetItems(
+  setId: number,
+  riskLevel: "standard" | "elevated" | "destructive",
+  items: Array<{
+    id: number;
+    payloadJson: Record<string, unknown>;
+    beforeJson?: Record<string, unknown> | null;
+    status: "ready" | "blocked";
+    warningsJson: string[];
+    errorsJson: string[];
+    candidateMatchesJson: { entityType: string; entityId: number; label: string }[];
+    entityId?: number | null;
+  }>,
+): Promise<void> {
+  for (const item of items) {
+    await db
+      .update(chatChangeItem)
+      .set({
+        payloadJson: item.payloadJson,
+        beforeJson: item.beforeJson ?? null,
+        status: item.status,
+        warningsJson: item.warningsJson,
+        errorsJson: item.errorsJson,
+        candidateMatchesJson: item.candidateMatchesJson,
+        entityId: item.entityId ?? null,
+      })
+      .where(eq(chatChangeItem.id, item.id));
+  }
+  const status = items.some((item) => item.status === "blocked") ? "draft" : "ready";
+  await db.update(chatChangeSet).set({ riskLevel, status }).where(eq(chatChangeSet.id, setId));
+}

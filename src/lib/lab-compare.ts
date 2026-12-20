@@ -112,3 +112,13 @@ export function buildComparison(
       x.biomarker.canonicalName.localeCompare(y.biomarker.canonicalName),
   );
 }
+
+export function comparisonPair<T extends { id: number }>(
+  newestFirst: T[],
+  first: string | null,
+  second: string | null,
+) {
+  const a = first ? newestFirst.find((p) => String(p.id) === first) : newestFirst[1];
+  const b = second ? newestFirst.find((p) => String(p.id) === second) : newestFirst[0];
+  return a && b ? { a, b } : null;
+}

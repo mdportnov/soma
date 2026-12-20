@@ -108,7 +108,8 @@ export function recordRoute(
     // A result/finding is a row inside a panel — open the panel and flag the row.
     case "lab_result":
     case "lab_finding":
-      return parentId ? `/labs/${parentId}?${HIGHLIGHT_PARAM}=${entityId}` : "/labs";
+      if (!parentId) return "/labs";
+      return flag(`/labs/${parentId}`) + (entityType === "lab_finding" ? "&section=findings" : "");
     case "visit":
       return `/visits/${entityId}`;
     case "diagnosis":

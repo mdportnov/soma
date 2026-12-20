@@ -198,7 +198,9 @@ function BiomarkerReadings({
   });
   // change[i] = move from the prior reading into series[i] (null for the first).
   const seriesChanges = series.map((p, i) =>
-    i === 0 ? null : changeBetween(toPoint(series[i - 1]), toPoint(p), bio),
+    i === 0 || !p.evaluated || !series[i - 1].evaluated
+      ? null
+      : changeBetween(toPoint(series[i - 1]), toPoint(p), bio),
   );
 
   const overlays: MedOverlay[] = meds
@@ -347,7 +349,11 @@ function BiomarkerReadings({
                       )}
                     </TableCell>
                     <TableCell>
-                      <FlagBadge flag={p.outOfRange ? p.flag : null} evaluated={p.evaluated} />
+                      <FlagBadge
+                        flag={p.outOfRange ? p.flag : null}
+                        evaluated={p.evaluated}
+                        comparator={p.comparator}
+                      />
                     </TableCell>
                     <TableCell className="text-muted-foreground">{p.labName ?? "—"}</TableCell>
                   </TableRow>

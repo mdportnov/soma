@@ -42,6 +42,8 @@ describe("threshold results (<x, >x) keep their meaning", () => {
   });
 
   it("formats and parses the operator", () => {
+    expect(formatResult(0.0001, null)).toBe("0.0001");
+    expect(formatResult(0.12345, "<")).toBe("<0.12345");
     expect(formatResult(0.5, "<")).toBe("<0.5");
     expect(formatResult(90, ">=")).toBe("≥90");
     expect(parseResultInput("≥ 90")).toEqual({ value: 90, comparator: ">=" });

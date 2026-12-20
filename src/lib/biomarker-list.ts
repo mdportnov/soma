@@ -34,7 +34,13 @@ export type LatestReading = {
   evaluated: boolean | number;
 };
 
-export type SeriesLike = { date: string; value: number };
+export type SeriesLike = {
+  date: string;
+  value: number;
+  unit?: string;
+  evaluated?: boolean;
+  comparator?: Comparator | null;
+};
 
 export type ListItem<
   B extends BandedBiomarker = BandedBiomarker,
@@ -47,10 +53,16 @@ export type ListItem<
 
 export function rangeStatus(
   bio: Pick<BandedBiomarker, "optimalLow" | "optimalHigh">,
-  latest: { value: number; outOfRange: boolean; evaluated: boolean },
+  latest: {
+    value: number;
+    outOfRange: boolean;
+    evaluated: boolean;
+    comparator?: Comparator | null;
+  },
 ): RangeStatus {
   if (!latest.evaluated) return "not_evaluated";
   if (latest.outOfRange) return "out_of_range";
+  if (latest.comparator) return "not_evaluated";
   const { optimalLow, optimalHigh } = bio;
   const aboveLow = optimalLow == null || latest.value >= optimalLow;
   const belowHigh = optimalHigh == null || latest.value <= optimalHigh;
@@ -64,6 +76,7 @@ export function listStatus(item: ListItem): ListStatus {
     value: item.latest.value,
     outOfRange: Boolean(item.latest.outOfRange),
     evaluated: Boolean(item.latest.evaluated),
+    comparator: item.latest.comparator,
   });
 }
 
@@ -139,8 +152,17 @@ export const STATUS_RANK: Record<ListStatus, number> = {
 /** Relative change of the last reading vs the one before; null below two points or when the previous value is 0. */
 export function lastChangeRatio(series: SeriesLike[] | undefined): number | null {
   if (!series || series.length < 2) return null;
-  const prev = series[series.length - 2]!.value;
-  const last = series[series.length - 1]!.value;
+  const [a, b] = series.slice(-2);
+  if (
+    a.comparator ||
+    b.comparator ||
+    a.evaluated === false ||
+    b.evaluated === false ||
+    a.unit !== b.unit
+  )
+    return null;
+  const prev = a.value;
+  const last = b.value;
   if (prev === 0) return null;
   return (last - prev) / Math.abs(prev);
 }

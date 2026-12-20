@@ -28,6 +28,7 @@ export type ValuePoint = {
   /** Value in the biomarker's default unit (normalized). */
   value: number;
   unit: string;
+  evaluated?: boolean;
   date: string;
   outOfRange: boolean;
   flag: "low" | "high" | "critical" | null;
@@ -206,6 +207,7 @@ export function pointFromResult(r: {
   return {
     value: r.valueNormalized ?? r.value,
     unit: r.unitNormalized ?? r.unit,
+    evaluated: r.valueNormalized != null,
     date: r.date,
     outOfRange: r.outOfRange,
     flag: r.flag,
@@ -223,6 +225,7 @@ export function changeBetween(
   cur: ValuePoint,
   bio: RangeBounds,
 ): BiomarkerChange | null {
+  if (prev.evaluated === false || cur.evaluated === false) return null;
   if (!unitsEquivalent(prev.unit, cur.unit)) return null;
   if (prev.comparator || cur.comparator) return null;
   return analyzeChange(prev, cur, bio);

@@ -53,3 +53,15 @@ export function DeltaBadge({
     </span>
   );
 }
+
+export function UnavailableDelta({ threshold }: { threshold: boolean }) {
+  const { t } = useI18n();
+  return (
+    <span
+      className="text-[11px] text-muted-foreground"
+      title={t(threshold ? "insights.threshold" : "insights.unitChanged")}
+    >
+      {t(threshold ? "insights.thresholdShort" : "insights.unitChangedShort")}
+    </span>
+  );
+}

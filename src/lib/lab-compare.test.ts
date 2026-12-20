@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildComparison, displayValue, type CompareResult } from "./lab-compare";
+import { comparisonPair, buildComparison, displayValue, type CompareResult } from "./lab-compare";
 
 function mk(
   biomarkerId: number,
@@ -21,7 +21,7 @@ function mk(
     biomarkerId,
     value: opts.value,
     unit: opts.unit ?? "mmol/L",
-    valueNormalized: opts.valueNormalized ?? null,
+    valueNormalized: opts.valueNormalized === undefined ? opts.value : opts.valueNormalized,
     unitNormalized: opts.unitNormalized ?? null,
     outOfRange: opts.outOfRange ?? false,
     flag: opts.flag ?? null,
@@ -120,4 +120,20 @@ describe("displayValue", () => {
       }),
     ).toEqual({ value: 7, comparator: null, unit: "mmol/L" });
   });
+});
+
+it("resolves only panels from the available selection and preserves direction", () => {
+  const panels = [{ id: 3 }, { id: 2 }, { id: 1 }];
+  expect(comparisonPair(panels, null, null)).toEqual({ a: { id: 2 }, b: { id: 3 } });
+  expect(comparisonPair(panels, "3", "1")).toEqual({ a: { id: 3 }, b: { id: 1 } });
+  expect(comparisonPair(panels, "4", "1")).toBeNull();
+  expect(comparisonPair([], null, null)).toBeNull();
+});
+
+it("shows the reported threshold but never treats it as a measured delta", () => {
+  const a = mk(1, { name: "Test", value: 3 });
+  const b = { ...a, comparator: "<" as const };
+  const [row] = buildComparison([a], "2026-01-01", [b], "2026-02-01");
+  expect(row.change).toBeNull();
+  expect(displayValue(row.b!).comparator).toBe("<");
 });

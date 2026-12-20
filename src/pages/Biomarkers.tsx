@@ -4,13 +4,7 @@ import { useApp } from "@/app/AppContext";
 import { useQuery } from "@/hooks/useQuery";
 import { useListMotion } from "@/hooks/useListMotion";
 import { seedState, type BiomarkerSeed } from "@/app/seed";
-import {
-  createBiomarker,
-  getBiomarkerSeries,
-  getLatestResults,
-  listBiomarkers,
-  type SeriesPoint,
-} from "@/db/repos";
+import { createBiomarker, getProfileSeries, listBiomarkers, type SeriesPoint } from "@/db/repos";
 import type { Biomarker } from "@/db/schema";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Loading } from "@/components/app/Loading";
@@ -93,13 +87,8 @@ export function Biomarkers() {
   };
 
   const { data, loading, reload } = useQuery(async () => {
-    const [biomarkers, latest] = await Promise.all([listBiomarkers(), getLatestResults(profileId)]);
-    // Sparklines only need biomarkers that actually have readings — fetch their
-    // series in parallel and key the trend by id.
-    const trackedIds = [...latest.keys()];
-    const seriesList = await Promise.all(trackedIds.map((id) => getBiomarkerSeries(profileId, id)));
-    const series = new Map(trackedIds.map((id, i) => [id, seriesList[i]]));
-    return { biomarkers, latest, series };
+    const [biomarkers, series] = await Promise.all([listBiomarkers(), getProfileSeries(profileId)]);
+    return { biomarkers, series };
   }, [profileId]);
 
   // Derived before the loading guard so the list-motion hook below can run on
@@ -107,7 +96,7 @@ export function Biomarkers() {
   const biomarkers = data?.biomarkers ?? [];
   const items: ListItem<Biomarker, SeriesPoint>[] = biomarkers.map((b) => ({
     biomarker: b,
-    latest: data?.latest.get(b.id),
+    latest: data?.series.get(b.id)?.at(-1),
     series: data?.series.get(b.id),
   }));
   const categories = [...new Set(biomarkers.map((b) => b.category))].sort((a, b) =>
@@ -145,7 +134,8 @@ export function Biomarkers() {
         return (
           <FlagBadge
             flag={item.latest?.outOfRange ? (item.latest.flag ?? null) : null}
-            evaluated={status !== "not_evaluated"}
+            evaluated={!!item.latest?.evaluated}
+            comparator={item.latest?.comparator}
           />
         );
       case "optimal":
@@ -153,11 +143,7 @@ export function Biomarkers() {
       case "in_range":
         return <Badge variant="secondary">{t("biomarkers.inRange")}</Badge>;
       case "no_data":
-        return (
-          <Badge variant="outline" className="text-muted-foreground">
-            {t("biomarkers.noData")}
-          </Badge>
-        );
+        return null;
     }
   };
 
@@ -165,7 +151,9 @@ export function Biomarkers() {
     const b = item.biomarker;
     const latest = item.latest;
     const status = listStatus(item);
-    const series = item.series ?? [];
+    const series = (item.series ?? []).filter(
+      (p) => p.evaluated && !p.comparator && p.unit === latest?.unit,
+    );
     const refRange =
       b.refLow != null || b.refHigh != null
         ? `${b.refLow ?? "—"}–${b.refHigh ?? "—"} ${b.defaultUnit}`
@@ -194,11 +182,11 @@ export function Biomarkers() {
               <span className="text-xs font-normal text-muted-foreground">{latest.unit}</span>
             </p>
           ) : (
-            <p className="text-base font-semibold leading-none text-muted-foreground">—</p>
+            <p className="text-xs text-muted-foreground">{t("biomarkers.noData")}</p>
           )
         }
         aside={
-          series.length > 0 ? (
+          series.length > 1 ? (
             <Sparkline
               points={series.map((p) => ({
                 date: p.date,
@@ -208,9 +196,9 @@ export function Biomarkers() {
                 outOfRange: p.outOfRange,
                 evaluated: p.evaluated,
               }))}
-              optimalLow={b.optimalLow}
-              optimalHigh={b.optimalHigh}
-              lastOutOfRange={status === "out_of_range"}
+              optimalLow={latest?.unit === b.defaultUnit ? b.optimalLow : null}
+              optimalHigh={latest?.unit === b.defaultUnit ? b.optimalHigh : null}
+              lastOutOfRange={series.at(-1)?.outOfRange}
               label={b.canonicalName}
             />
           ) : undefined
@@ -239,16 +227,15 @@ export function Biomarkers() {
     <>
       <PageHeader
         title={t("biomarkers.title")}
-        description={t("biomarkers.description")}
         actions={
-          <Button onClick={() => setCreateOpen(true)}>
+          <Button size="sm" onClick={() => setCreateOpen(true)}>
             <Plus /> {t("biomarkers.customBiomarker")}
           </Button>
         }
       />
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="relative w-full sm:max-w-xs">
+      <div className="mb-2 grid grid-cols-2 gap-2 xl:grid-cols-[minmax(0,1.5fr)_1fr_1fr_1.25fr]">
+        <div className="relative min-w-0">
           <Search className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             placeholder={t("biomarkers.searchPlaceholder")}
@@ -262,7 +249,7 @@ export function Biomarkers() {
           value={prefs.status}
           onChange={(v) => updatePrefs({ status: v as StatusFilter })}
           options={STATUS_FILTERS.map((s) => ({ value: s, label: t(STATUS_FILTER_KEYS[s]) }))}
-          className="w-full sm:w-44"
+          className="min-w-0"
         />
         <SelectMenu
           value={category ?? ALL_CATEGORIES}
@@ -271,17 +258,19 @@ export function Biomarkers() {
             { value: ALL_CATEGORIES, label: t("biomarkerList.allCategories") },
             ...categories.map((c) => ({ value: c, label: c })),
           ]}
-          className="w-full sm:w-44"
+          className="min-w-0"
         />
-        <div className="flex w-full items-center gap-2 sm:w-auto">
+        <div className="flex min-w-0 items-center gap-2">
           <ArrowUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <SelectMenu
             value={prefs.sort}
             onChange={(v) => updatePrefs({ sort: v as Sort })}
             options={SORTS.map((s) => ({ value: s, label: t(SORT_KEYS[s]) }))}
-            className="w-full sm:w-52"
+            className="min-w-0 flex-1"
           />
         </div>
+      </div>
+      <div className="mb-3 flex h-6 items-center justify-between">
         <span className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
           {t("biomarkerList.count", { shown: String(visible.length), total: String(items.length) })}
         </span>
@@ -318,9 +307,7 @@ export function Biomarkers() {
                   {heading}
                 </h2>
               )}
-              <div className="grid auto-rows-fr gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {list.map(renderCard)}
-              </div>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{list.map(renderCard)}</div>
             </section>
           ))}
         </div>

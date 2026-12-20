@@ -13,11 +13,13 @@ import {
 import { useApp } from "@/app/AppContext";
 import { useQuery } from "@/hooks/useQuery";
 import {
+  DuplicateResultError,
   findDuplicatePanelsForImport,
   getPanel,
   getPanelResults,
   getPanelSource,
   listBiomarkers,
+  listPanels,
   updateResultValue,
   markPanelReviewed,
   markResultReviewed,
@@ -38,7 +40,7 @@ import { Input } from "@/components/ui/input";
 import { Field } from "@/components/app/Field";
 import { resultReviewReason } from "@/lib/result-review";
 import { cn, formatDate, formatResult } from "@/lib/utils";
-import { parseResultInput, type Comparator } from "@/lib/units";
+import { formatComparator, parseResultInput, type Comparator } from "@/lib/units";
 import { useToast } from "@/components/app/Toast";
 import { useI18n } from "@/lib/i18n";
 
@@ -61,7 +63,7 @@ function ResultEditor({
   onCancel: () => void;
 }) {
   const { t } = useI18n();
-  const [value, setValue] = useState(formatResult(result.value, result.comparator, 6));
+  const [value, setValue] = useState(`${formatComparator(result.comparator)}${result.value}`);
   const [unit, setUnit] = useState(result.unit);
   const [biomarkerId, setBiomarkerId] = useState(String(result.biomarkerId));
   const parsed = parseResultInput(value);
@@ -141,24 +143,33 @@ export function VerifyImport() {
   const activeCard = useRef<HTMLDivElement>(null);
 
   const { data, reload } = useQuery(async () => {
-    const [panel, results, source, biomarkers] = await Promise.all([
-      getPanel(panelId),
+    const panel = await getPanel(panelId);
+    if (panel?.profileId !== profileId) return { panel: null };
+    const [results, source, biomarkers] = await Promise.all([
       getPanelResults(panelId),
       getPanelSource(panelId),
       listBiomarkers(),
     ]);
-    // The panel is already saved; if a same-day sibling overlaps it, this is
-    // the last screen of the import and the right place to say so.
-    const siblings = panel
-      ? (
-          await findDuplicatePanelsForImport(profileId, {
-            date: panel.date,
-            labName: panel.labName,
-            biomarkerIds: results.map((r) => r.biomarkerId),
-          })
-        ).filter((d) => d.panelId !== panelId)
-      : [];
-    return { panel, results, source, siblings, biomarkers };
+    const [siblings, nextPanel] = await Promise.all([
+      findDuplicatePanelsForImport(profileId, {
+        date: panel.date,
+        labName: panel.labName,
+        biomarkerIds: results.map((r) => r.biomarkerId),
+      }),
+      results.every((r) => r.reviewedAt != null)
+        ? listPanels(profileId).then((panels) =>
+            panels.find((p) => p.id !== panelId && p.needsReviewCount > 0),
+          )
+        : undefined,
+    ]);
+    return {
+      panel,
+      results,
+      source,
+      siblings: siblings.filter((d) => d.panelId !== panelId),
+      biomarkers,
+      nextPanel,
+    };
   }, [panelId, profileId]);
 
   if (!data) return <Loading />;
@@ -202,8 +213,14 @@ export function VerifyImport() {
         });
       }
       toast.show(t("needsReview.confirmedToast"));
-    } catch {
-      setSaveError(t("verify.saveError"));
+    } catch (error) {
+      setSaveError(
+        t(
+          error instanceof DuplicateResultError
+            ? "labPanelDetail.duplicateResult"
+            : "verify.saveError",
+        ),
+      );
     } finally {
       saving.current = false;
       setBusy(false);
@@ -297,20 +314,37 @@ export function VerifyImport() {
             style={{ width: `${results.length ? (completed / results.length) * 100 : 100}%` }}
           />
         </div>
-        <p className="text-xs text-muted-foreground">{t("verify.description")}</p>
+        {pending.length > 0 && (
+          <p className="text-xs text-muted-foreground">{t("verify.description")}</p>
+        )}
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <div className="min-w-0 lg:sticky lg:top-6">
-          <div className="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <p className="font-medium uppercase tracking-wide">{t("verify.sourcePane")}</p>
-            <div className="flex items-center gap-2">
-              {activePage != null && <span>{t("sourceFile.page", { n: String(activePage) })}</span>}
-              <SourceFileButton attachment={source} page={activePage} size="sm" variant="ghost" />
+      <div
+        className={cn(
+          "grid items-start gap-4",
+          source && "lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]",
+        )}
+      >
+        {source ? (
+          <div className="min-w-0 lg:sticky lg:top-5">
+            <div className="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <p className="font-medium uppercase tracking-wide">{t("verify.sourcePane")}</p>
+              <div className="flex items-center gap-2">
+                {activePage != null && (
+                  <span>{t("sourceFile.page", { n: String(activePage) })}</span>
+                )}
+                <SourceFileButton attachment={source} page={activePage} size="sm" variant="ghost" />
+              </div>
             </div>
+            <SourceDocPane
+              attachment={source}
+              page={activePage}
+              className="h-[36vh] lg:h-[min(72vh,calc(100vh-6rem))]"
+            />
           </div>
-          <SourceDocPane attachment={source} page={activePage} className="h-[55vh] lg:h-[72vh]" />
-        </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">{t("sourceFile.none")}</p>
+        )}
 
         <div className="min-w-0">
           <div className="mb-2 flex items-center justify-between gap-2">
@@ -339,9 +373,19 @@ export function VerifyImport() {
               <Check className="size-8 text-success-strong" />
               <p className="font-medium">{t("needsReview.allReviewed")}</p>
               <p className="text-sm text-muted-foreground">{t("verify.empty")}</p>
-              <Link to={`/labs/${panelId}`} className={buttonVariants({ size: "sm" })}>
-                {t("verify.backToPanel")} <ArrowRight />
-              </Link>
+              {data.nextPanel ? (
+                <Link
+                  to={`/labs/${data.nextPanel.id}/verify`}
+                  replace
+                  className={buttonVariants({ size: "sm" })}
+                >
+                  {t("verify.nextPanel", { date: formatDate(data.nextPanel.date) })} <ArrowRight />
+                </Link>
+              ) : (
+                <Link to={`/labs/${panelId}`} className={buttonVariants({ size: "sm" })}>
+                  {t("verify.backToPanel")} <ArrowRight />
+                </Link>
+              )}
             </div>
           ) : (
             <div className="space-y-2">
@@ -391,15 +435,17 @@ export function VerifyImport() {
                     </button>
                     {selected && (
                       <div className="space-y-4 border-t p-4">
-                        <div className="rounded-md bg-muted/40 p-3">
-                          <p className="text-xs text-muted-foreground">
-                            {t("verify.sourceLabel")}
-                            {result.sourcePage != null
-                              ? ` · ${t("sourceFile.page", { n: String(result.sourcePage) })}`
-                              : ""}
-                          </p>
-                          <p className="mt-1 text-sm font-medium">{result.rawLabel ?? "—"}</p>
-                        </div>
+                        {result.rawLabel && (
+                          <div className="rounded-md bg-muted/40 p-3">
+                            <p className="text-xs text-muted-foreground">
+                              {t("verify.sourceLabel")}
+                              {result.sourcePage != null
+                                ? ` · ${t("sourceFile.page", { n: String(result.sourcePage) })}`
+                                : ""}
+                            </p>
+                            <p className="mt-1 text-sm font-medium">{result.rawLabel ?? "—"}</p>
+                          </div>
+                        )}
                         {editing ? (
                           <ResultEditor
                             key={result.id}
@@ -460,9 +506,11 @@ export function VerifyImport() {
                                   {t(
                                     busy
                                       ? "verify.saving"
-                                      : pending.length > 1
-                                        ? "verify.confirmNext"
-                                        : "verify.confirm",
+                                      : !source
+                                        ? "needsReview.confirm"
+                                        : pending.length > 1
+                                          ? "verify.confirmNext"
+                                          : "verify.confirm",
                                   )}
                                 </Button>
                               )}

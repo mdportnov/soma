@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
+import { indexPanelRows, searchPanels, reviewPath } from "@/lib/lab-archive";
 import { db } from "./client";
 import {
   biomarker,
@@ -16,6 +17,15 @@ import {
   addResultToPanel,
   DuplicateResultError,
   updateResultValue,
+  updatePanel,
+  updateFinding,
+  listPanels,
+  getAllFindings,
+  listPanelMarkers,
+  getProfileSeries,
+  getBiomarkerSeries,
+  getPanelResults,
+  getPanelChanges,
   recomputeFlagsForProfile,
 } from "./repos";
 
@@ -194,4 +204,115 @@ describe("correcting and extending a saved panel", () => {
     expect(finding.valueText).toBe("negative");
     expect(await db.select().from(labResult)).toHaveLength(1);
   });
+});
+
+describe("lab archive", () => {
+  it("excludes findings-only panels from review and counts unknown units and thresholds separately from flags", async () => {
+    await db.insert(labPanel).values({ id: 2, profileId: 1, date: "2026-09-30" });
+    await addFindingToPanel(2, { rawLabel: "Strip", valueText: "negative" });
+    await addResultToPanel(1, { biomarkerId: 2, value: 5, comparator: "<", unit: "mmol/L" });
+    const panels = await listPanels(1);
+    expect(panels[0]).toMatchObject({ resultCount: 0, unevaluatedCount: 0, needsReviewCount: 0 });
+    expect(panels[1]).toMatchObject({
+      resultCount: 2,
+      unevaluatedCount: 2,
+      needsReviewCount: 1,
+      outOfRangeCount: 0,
+    });
+    expect(reviewPath(panels)).toBe("/labs/1/verify");
+    await db.insert(labResult).values({ panelId: 2, biomarkerId: 2, value: 3, unit: "mmol/L" });
+    expect(reviewPath(await listPanels(1))).toBe("/labs?filter=review");
+    await updateResultValue(1, { value: 7, unit: "mg/dL", comparator: ">" });
+    expect((await listPanels(1))[1]).toMatchObject({
+      unevaluatedCount: 1,
+      needsReviewCount: 0,
+      outOfRangeCount: 1,
+    });
+  });
+
+  it("searches names, aliases and source labels within the profile and links to the right row", async () => {
+    await db.update(labPanel).set({ labName: "West Lab", city: "Montréal" });
+    await db
+      .update(biomarker)
+      .set({ aliases: ["Тест А"] })
+      .where(eq(biomarker.id, 1));
+    await db.insert(profile).values({ id: 2, name: "Separate" });
+    await db.insert(labPanel).values({ id: 2, profileId: 2, date: "2026-09-30" });
+    await db.insert(labResult).values({ panelId: 2, biomarkerId: 2, value: 1, unit: "mmol/L" });
+    const id = await addFindingToPanel(1, {
+      rawLabel: "Цвет",
+      valueText: "yellow",
+      nameEn: "Colour",
+    });
+    const markers = await listPanelMarkers(1);
+    expect(markers).toHaveLength(1);
+    const index = indexPanelRows(markers, await getAllFindings(1));
+    const panels = await listPanels(1);
+    for (const q of ["west Original", "тест montreal", "SOURCE 2026-09", "label"]) {
+      const { rows, counts } = searchPanels(panels, index, q, "review", (s) => s);
+      expect(rows[0].matches[0].route).toBe("/labs/1?highlight=1");
+      expect(counts).toEqual({ all: 1, review: 1, flagged: 0, unevaluated: 1 });
+    }
+    expect(searchPanels(panels, index, "цвет", "all", (s) => s).rows[0].matches[0].route).toBe(
+      `/labs/1?highlight=${id}&section=findings`,
+    );
+    expect(searchPanels(panels, index, "colour", "flagged", (s) => s).rows).toEqual([]);
+    expect(searchPanels(panels, index, "unrelated", "all", (s) => s).rows).toEqual([]);
+  });
+
+  it("preserves the lab range when omitted and clears it explicitly", async () => {
+    const patch = { value: 4, unit: "mg/dL" };
+    await updateResultValue(1, { ...patch, labRefRangeText: "1–4" });
+    await updateResultValue(1, patch);
+    expect((await getPanelResults(1))[0].labRefRangeText).toBe("1–4");
+    await updateResultValue(1, { ...patch, labRefRangeText: null });
+    expect((await getPanelResults(1))[0].labRefRangeText).toBeNull();
+  });
+
+  it("synchronizes a finding's numeric value on edits", async () => {
+    const id = await addFindingToPanel(1, { rawLabel: "Test", valueText: "positive" });
+    await updateFinding(id, { valueText: "<1,5" });
+    await updateFinding(id, { unit: "u" });
+    expect((await getAllFindings(1))[0].valueNumeric).toBe(1.5);
+    await updateFinding(id, { valueText: "negative" });
+    expect((await getAllFindings(1))[0].valueNumeric).toBeNull();
+  });
+
+  it("keeps the alternate scale when moving a panel to another date", async () => {
+    await db
+      .update(biomarker)
+      .set({ code: "10835-7", defaultUnit: "nmol/L", refHigh: 75 })
+      .where(eq(biomarker.id, 1));
+    await updateResultValue(1, { value: 40, unit: "mg/dL" });
+    await updatePanel(1, { date: "2026-09-28" });
+    expect((await getPanelResults(1))[0]).toMatchObject({
+      unitNormalized: "mg/dL",
+      flag: "high",
+      outOfRange: true,
+    });
+  });
+
+  it("does not infer a trajectory for two raw values in the same unknown unit", async () => {
+    await db.insert(labPanel).values({ id: 2, profileId: 1, date: "2026-09-30" });
+    await updateResultValue(1, { value: 4, unit: "unknown" });
+    await addResultToPanel(2, { biomarkerId: 1, value: 15, unit: "unknown" });
+    const [panel] = await listPanels(1);
+    const changes = await getPanelChanges(panel, await getPanelResults(2));
+    expect(changes[0].previous?.panelId).toBe(1);
+    expect(changes[0].change).toBeNull();
+  });
+});
+
+it("batches the same per-marker series, with profile isolation and stable same-day ordering", async () => {
+  await db.insert(profile).values({ id: 2, name: "Separate" });
+  await db.insert(labPanel).values([
+    { id: 3, profileId: 1, date: "2026-09-29" },
+    { id: 2, profileId: 2, date: "2026-09-29" },
+  ]);
+  await addResultToPanel(3, { biomarkerId: 1, value: 2, unit: "mg/dL", comparator: "<" });
+  await addResultToPanel(2, { biomarkerId: 2, value: 2, unit: "mmol/L" });
+  const series = await getProfileSeries(1);
+  expect([...series.keys()]).toEqual([1]);
+  expect(series.get(1)).toEqual(await getBiomarkerSeries(1, 1));
+  expect(series.get(1)?.at(-1)).toMatchObject({ panelId: 3, comparator: "<", value: 2 });
 });

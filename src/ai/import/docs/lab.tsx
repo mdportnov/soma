@@ -532,7 +532,7 @@ function ResultValueInput({
   onCommit: (value: number, comparator: Comparator | null) => void;
 }) {
   const { t } = useI18n();
-  const shown = formatResult(value, comparator, 6);
+  const shown = `${formatComparator(comparator)}${value}`;
   const [text, setText] = React.useState(shown);
   React.useEffect(() => setText(shown), [shown]);
   const parsed = parseResultInput(text);

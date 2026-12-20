@@ -9,10 +9,12 @@ import { useI18n } from "@/lib/i18n";
 export function FlagBadge({
   flag,
   evaluated = true,
+  comparator,
   className,
 }: {
   flag: "low" | "high" | "critical" | null | string;
   evaluated?: boolean;
+  comparator?: string | null;
   className?: string;
 }) {
   const { t } = useI18n();
@@ -20,6 +22,12 @@ export function FlagBadge({
     return (
       <Badge variant="secondary" title={t("flagBadge.notEvaluatedHint")} className={className}>
         {t("flagBadge.notEvaluated")}
+      </Badge>
+    );
+  if (comparator && !flag)
+    return (
+      <Badge variant="secondary" title={t("flagBadge.thresholdHint")} className={className}>
+        {t("insights.thresholdShort")}
       </Badge>
     );
   if (!flag)

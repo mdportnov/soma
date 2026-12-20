@@ -760,15 +760,78 @@ export const en = {
     ai: {
       title: "AI analysis",
       description:
-        "Off by default. Bring your own API key — it is stored in the OS keychain, never in the database or config files. Only multimodal models (vision + PDF) are offered, since the import pipeline reads photos and PDFs.",
+        "Off by default. Bring your own API key — it is stored in the OS keychain, never in the database or config files — or run a model locally with Ollama or LM Studio. Importing documents needs a model that reads images; text-only models still work for chat.",
       provider: "Provider",
       aiDisabled: "AI disabled",
-      model: "Model (multimodal only)",
-      customModel:
-        "Custom model id (optional, overrides the list — must support vision + PDF input)",
-      customModelPlaceholder: "e.g. a newer model id not in the registry yet",
+      localProvider: "Runs on this computer",
+      model: "Model",
+      selectModelFirst: "Select a model first",
+      refreshList: "Refresh list",
+      showAll: "Show all models ({{count}} hidden)",
+      hideOther: "Hide non-chat models",
+      listLoading: "Loading the model list…",
+      listUpdated: "{{count}} models · updated {{time}}",
+      listBuiltIn: "Built-in list.",
+      listNeedsKey: "Built-in list — save a key to load every model your account can use.",
+      listRefreshToLoad:
+        "Built-in list — press Refresh to load every model your account can use (reads the saved key).",
+      listTokenNeeded: "{{name}} asks for an API token — save it below, then refresh.",
+      listAuth: "The provider rejected the key, so the model list didn't load.",
+      listNetwork: "Couldn't load the model list — no connection.",
+      listFailed: "Couldn't load the model list (error {{status}}).",
+      listUnreachable: "Can't reach {{name}} at {{url}}. Is it running?",
+      showingCached: "Showing the last loaded list.",
+      showingBuiltIn: "Showing the built-in list.",
+      noModelsOllama:
+        "Ollama is running but has no models yet. Pull a vision model, e.g. “ollama pull gemma3”.",
+      noModelsLmStudio: "LM Studio is running but has no models yet. Download one in LM Studio.",
+      noLocalModelsShort: "No models installed",
+      groups: {
+        current: "Current selection",
+        recommended: "Recommended",
+        documents: "Reads documents",
+        textOnly: "Text only (chat, no import)",
+        unknown: "Capabilities unknown",
+        other: "Not chat models",
+      },
+      hint: {
+        missing: "not listed",
+        deprecated: "deprecated",
+        loaded: "loaded",
+        free: "free",
+        price: "${{price}}/M in",
+        photosOnly: "photos only",
+      },
+      capPhotos: "Reads photos",
+      capPdf: "Reads PDF",
+      capNoPdf: "No PDF — import photos or screenshots of the pages",
+      capTextOnly: "Text only — chat works, document import doesn't",
+      capUnknown: "Capabilities unknown — import fails if it can't read images",
+      capNotChat: "Not a chat model — it won't work here",
+      capTools: "Looks up your records in chat",
+      capNoTools: "No tool use — the chat assistant can't look up your records",
+      missingWarn:
+        "{{provider}} doesn't list this model for your key any more — it may be retired or unavailable. Test it or pick another.",
+      deprecatedWarn: "Deprecated — the provider is phasing it out. Pick a newer model.",
+      retiresWarn: "Deprecated — the provider retires it on {{date}}. Pick a newer model.",
+      endpoint: "Server address",
+      endpointReset: "Use default",
+      endpointInvalid: "That isn't a valid address, e.g. http://localhost:11434",
+      endpointNotLocal:
+        "Only servers on this computer are allowed (localhost or 127.0.0.1) — your documents never leave the machine.",
+      endpointConnected: "Connected · {{count}} models",
+      download: "Download {{name}}",
+      tipOllama:
+        "To import documents, pull a vision model (gemma3, qwen2.5vl, llama3.2-vision). Soma asks Ollama for a 16k context, enough for a long lab report. Cloud models (“:cloud”) are hidden because they send documents to ollama.com. Local models read photos and screenshots; PDFs aren't supported.",
+      tipLmStudio:
+        "Start the server in LM Studio (Developer → Start server) and download a vision model to import documents. Soma loads a model with a 16k context when it isn't loaded yet; if you load it yourself, give it 16k or more for long lab reports. Local models read photos and screenshots; PDFs aren't supported.",
+      tokenOptionalFor: "{{name}} API token (only if authentication is on)",
+      tokenPlaceholder: "API token",
+      testConnection: "Test connection",
+      connectionWorks: "Connected — the model responded.",
       apiKeyFor: "API key for",
       checking: "checking…",
+      notChecked: "not checked yet",
       storedInKeychain: "stored in keychain",
       notSet: "not set",
       saveKey: "Save key",
@@ -777,9 +840,11 @@ export const en = {
       getApiKey: "Create API key",
       recommendTitle: "Which model should I pick?",
       recommendBody:
-        "Best value: Google Gemini (Flash tier — has a free tier and reads PDFs directly). Best accuracy: Anthropic Claude (Sonnet). One key for many models: OpenRouter. Tip: Gemini and Claude read PDFs natively; with OpenAI/OpenRouter, clear photos work most reliably.",
+        "Best value: Google Gemini (Flash tier — has a free tier and reads PDFs directly). Best accuracy: Anthropic Claude (Sonnet). One key for many models: OpenRouter. Cheapest: DeepSeek (Flash reads photos, not PDFs). Fully offline: Ollama or LM Studio with a vision model — slower, photos only. The list below loads the provider's current models; recommended ones are picked automatically.",
       disclaimer:
         "AI output is never medical advice. Documents you import are sent to the selected provider only when you explicitly run an AI action.",
+      disclaimerLocal:
+        "AI output is never medical advice. With a local model your documents and questions stay on this computer.",
       aiDisclaimer:
         "AI-generated content. Not medical advice — always consult a qualified clinician.",
     },
@@ -991,11 +1056,16 @@ export const en = {
     title: "Compare lab dates",
     description: "See two panels side by side and what changed between them.",
     button: "Compare",
+    swap: "Swap panels",
+    latest: "Compare the latest two panels",
+    shared: "In both panels",
+    all: "All markers",
+    noShared: "These panels have no markers in common",
     panelA: "First panel",
     panelB: "Second panel",
     selectPrompt: "Pick two lab panels to compare.",
     samePanel: "Pick two different panels.",
-    needTwoPanels: "You need at least two lab panels to compare.",
+    needTwoPanels: "Comparison requires two panels with numeric results.",
     columns: {
       biomarker: "Biomarker",
       change: "Change",
@@ -1005,6 +1075,19 @@ export const en = {
 
   // Labs page
   labs: {
+    removeSelection: "Remove {{panel}} from comparison",
+    notEvaluatedCount: "Not evaluated · {{count}}",
+    search: "Search by marker, lab, city or date…",
+    select: "Select {{panel}} for comparison",
+    pickSecond: "Select one more panel",
+    status: "Status",
+    flagged: "{{count}} out of range",
+    filters: {
+      all: "All",
+      review: "To review",
+      flagged: "Out of range",
+      unevaluated: "Not evaluated",
+    },
     findingsName: "Finding",
     findingsLatest: "Latest result",
     findingsReport: "Report",
@@ -1016,7 +1099,7 @@ export const en = {
     findingsHistory: "Earlier results ({{count}})",
     findingsOpenReport: "Open {{name}} in the report from {{date}}",
     title: "Lab results",
-    description: "Every blood draw and urine test, manually entered or AI-imported.",
+    description: "Search reports, review imports and compare readings over time.",
     aiImport: "AI import",
     newPanel: "New panel",
     emptyTitle: "No lab panels yet",
@@ -1036,6 +1119,7 @@ export const en = {
       finding: "Finding / source label",
     },
     importSource: {
+      mcp: "MCP",
       ai: "AI",
       manual: "manual",
     },
@@ -1105,6 +1189,8 @@ export const en = {
 
   // Lab panel detail page
   labPanelDetail: {
+    resultsCount: "Results {{count}}",
+    findingsCount: "Findings {{count}}",
     backToLabs: "Lab results",
     aiImported: "AI imported",
     allInRange: "all in range",
@@ -1161,6 +1247,8 @@ export const en = {
 
   // Cross-panel correlation ("what changed since last time")
   insights: {
+    expand: "Show all changes · {{count}}",
+    collapse: "Collapse",
     title: "Notable changes",
     sinceLast: "Compared with your previous results for each biomarker.",
     dashboardTitle: "What changed",
@@ -1169,8 +1257,10 @@ export const en = {
       "First reading for these biomarkers — future imports will be compared against this baseline.",
     allStable: "No notable changes since last time — values held steady.",
     since: "since {{date}}",
-    unitChanged: "Units differ from the previous reading — change not comparable.",
-    unitChangedShort: "units ≠",
+    threshold: "A threshold gives only a bound, so the change cannot be calculated.",
+    thresholdShort: "threshold",
+    unitChanged: "The units differ or could not be converted.",
+    unitChangedShort: "units",
     howTitle: "How is this decided?",
     howBody:
       "A change is flagged when it crosses the reference range, reaches a critical level, moves more than ~40% of the range width, or changes by ~50%+ relative to last time. Green means it moved toward the healthy direction; red means away from it.",
@@ -1722,9 +1812,13 @@ export const en = {
     chooseAnother: "Choose another",
     extractResults: "Extract results",
     fileFormats: "PDF, JPG, PNG or WebP",
+    fileFormatsNoPdf:
+      "JPG, PNG or WebP — the selected {{provider}} model can't read PDFs, so import photos or screenshots of the pages.",
     chooseFile: "Choose file",
     privacyNotice:
       "The selected document is sent in full to your configured AI provider for extraction. Everything else stays on your device.",
+    privacyNoticeLocal:
+      "The document is read by {{name}} on this computer — nothing is sent over the internet.",
     extractingMapping: "Extracting and mapping…",
     extractingMappingDetail:
       "Phase 1: structured extraction. Phase 2: matching against your biomarker dictionary (exact → alias → fuzzy → AI disambiguation).",
@@ -1763,6 +1857,9 @@ export const en = {
     aiDisabledDescription:
       "To import lab reports from PDF or photos, enable AI analysis and paste your API key in Settings. Your documents are sent only to the provider you choose, only when you run an import.",
     openSettings: "Open Settings",
+    textOnlyTitle: "This model can't read documents",
+    textOnlyDescription:
+      "{{model}} works with text only, so it can chat but not read photos or PDFs. Pick a model from the “Reads documents” group in Settings to import.",
     selectType: {
       title: "What are you importing?",
       description: "Pick the document type so the AI knows what to look for.",
@@ -1914,6 +2011,7 @@ export const en = {
 
   // Side-by-side verify screen (document ⟷ extracted values)
   verify: {
+    nextPanel: "Review next panel · {{date}}",
     saving: "Saving…",
     notEvaluatedCount: "{{count}} not evaluated",
     title: "Verify import",
@@ -1958,6 +2056,9 @@ export const en = {
     overloaded: "The AI provider is overloaded.",
     retrying: "Temporary issue — retrying ({{attempt}}/{{max}})…",
     network: "Couldn't reach the AI provider. Check your connection.",
+    localUnreachable: "Can't reach {{name}} at {{url}}. Start it and try again.",
+    pdfUnsupported:
+      "The selected {{provider}} model can't read PDF files. Import a photo or screenshot of each page, or pick a model that reads PDFs (Claude, Gemini, OpenAI, OpenRouter) in Settings.",
     retry: "Try again",
     badDocumentTitle: "No results found",
     badDocumentBody:
@@ -2003,7 +2104,7 @@ export const en = {
       description: "Add your first lab panel, medication or doctor visit to get started.",
     },
     verdict: {
-      calm: "Everything looks normal",
+      calm: "No current alerts",
       attentionOne: "1 thing needs your attention",
       attentionMany: "{{count}} things need your attention",
     },
@@ -2012,6 +2113,7 @@ export const en = {
     },
     attention: {
       title: "Needs attention",
+      flagged: "Out of range in the latest panel · {{count}}",
       biomarkersOne: "1 biomarker worsened in your latest panel",
       biomarkersMany: "{{count}} biomarkers worsened in your latest panel",
       diagnosesOne: "1 active diagnosis: {{names}}",
@@ -2768,7 +2870,7 @@ export const en = {
     requiresKeychainNote:
       "Encryption stores its key in the OS keychain, so a working keychain is required.",
     keychainUpdateWarning:
-      "The key is tied to Soma's code signature. Soma is signed ad-hoc rather than with a paid Apple certificate, so after an update your system may see a different application and refuse to release the key. Save the recovery key below — it takes seconds now and is the difference between getting straight back in and being locked out of your records.",
+      "Your system may request access again after an update. Save your recovery key in case you lose access to the system keychain.",
     showRecoveryKey: "Show recovery key",
     recoveryKeyTitle: "Save your recovery key",
     recoveryKeyIntro:
@@ -2779,6 +2881,17 @@ export const en = {
 
   // Startup recovery gate: encrypted data Soma could not open. Shown INSTEAD of
   // onboarding — a vault on disk means the user has data, never a first run.
+  keyAccess: {
+    title: "Unlocking your health records",
+    attachments: "Unlocking your documents",
+    mac: "Soma needs its encryption key from macOS Keychain to open your local data.",
+    other: "Soma is requesting the encryption key from your system key store.",
+    password: "If macOS asks, enter your “login” keychain password in the system dialog.",
+    once: "— this time only",
+    always: "— remember access to this key",
+    blocked: "Soma couldn’t access its key",
+    more: "More options",
+  },
   vaultBlocked: {
     title: "Your health data is encrypted and Soma can't open it",
     safe: "Everything is still on your disk. Soma has not deleted, changed or reset anything, and it will not start a new database while your encrypted data is there.",
@@ -2791,14 +2904,13 @@ export const en = {
       keyMissing:
         "Your database is encrypted with a key kept in the system keychain, and that key is no longer there.",
       keyUnavailable:
-        "Your database is encrypted with a key kept in the system keychain. The key is still there — the system just refused to hand it to this copy of Soma.",
+        "The system didn’t provide the encryption key. Your files are still on disk. Try again and allow access in the system dialog.",
       plaintextSuspicious:
         "There's an unencrypted database next to your vault, but it's far too small to be yours — most likely an empty one created by mistake. Soma won't open it in place of your real data.",
       unlockFailed:
         "Soma found the key but decrypting failed. The key may belong to a different vault, or the file may be damaged.",
     },
-    adHocSigning:
-      "This almost always means Soma was updated. Soma is signed ad-hoc rather than with a paid Apple certificate, so macOS treats each new build as a different application — and won't give a different application the keychain entry the old one created. Your key and your data are untouched. Paste the key below to get straight back in, and keep a copy of it: this will happen again on the next update.",
+    adHocSigning: "After an update, macOS may ask you to grant Soma access to its key again.",
     retry: "Try again",
     quarantine: "Set that file aside and unlock the vault",
     keyLabel: "Recovery key",
@@ -2857,6 +2969,7 @@ export const en = {
   flagBadge: {
     inRange: "in range",
     notEvaluated: "not evaluated",
+    thresholdHint: "The reported bound does not establish whether the value is in range.",
     notEvaluatedHint: "Unit not recognized \u2014 value not checked against its reference range",
     low: "low",
     high: "high",

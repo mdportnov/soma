@@ -86,6 +86,7 @@ import {
   convertToAlternateScale,
   convertToDefaultUnit,
   resolveRange,
+  parseResultInput,
   type DemographicRange,
   type ProfileContext,
   type Comparator,
@@ -391,6 +392,7 @@ export type PanelWithCount = LabPanel & {
   outOfRangeCount: number;
   /** Results still awaiting the user's verification (uncertain AI mappings). */
   needsReviewCount: number;
+  unevaluatedCount: number;
 };
 
 export async function listPanels(profileId: number): Promise<PanelWithCount[]> {
@@ -399,7 +401,8 @@ export async function listPanels(profileId: number): Promise<PanelWithCount[]> {
       panel: labPanel,
       resultCount: count(labResult.id),
       outOfRangeCount: sql<number>`coalesce(sum(${labResult.outOfRange}), 0)`,
-      needsReviewCount: sql<number>`coalesce(sum(case when ${labResult.reviewedAt} is null then 1 else 0 end), 0)`,
+      needsReviewCount: sql<number>`count(case when ${labResult.reviewedAt} is null then ${labResult.id} end)`,
+      unevaluatedCount: sql<number>`count(case when ${labResult.valueNormalized} is null or (${labResult.comparator} is not null and ${labResult.outOfRange} = 0) then ${labResult.id} end)`,
     })
     .from(labPanel)
     .leftJoin(labResult, eq(labResult.panelId, labPanel.id))
@@ -411,7 +414,24 @@ export async function listPanels(profileId: number): Promise<PanelWithCount[]> {
     resultCount: r.resultCount,
     outOfRangeCount: Number(r.outOfRangeCount),
     needsReviewCount: Number(r.needsReviewCount),
+    unevaluatedCount: Number(r.unevaluatedCount),
   }));
+}
+
+export async function listPanelMarkers(profileId: number) {
+  return db
+    .select({
+      panelId: labResult.panelId,
+      id: labResult.id,
+      rawLabel: labResult.rawLabel,
+      canonicalName: biomarker.canonicalName,
+      aliases: biomarker.aliases,
+    })
+    .from(labResult)
+    .innerJoin(labPanel, eq(labPanel.id, labResult.panelId))
+    .innerJoin(biomarker, eq(biomarker.id, labResult.biomarkerId))
+    .where(eq(labPanel.profileId, profileId))
+    .orderBy(asc(biomarker.canonicalName));
 }
 
 export type ResultWithBiomarker = LabResult & { biomarker: Biomarker };
@@ -599,12 +619,13 @@ export async function updatePanel(panelId: number, patch: PanelMetaPatch): Promi
   const rangesByBiomarker = await getReferenceRangesByBiomarker();
   for (const r of results) {
     if (r.valueNormalized == null) continue;
-    const effective = resolveRange(r.biomarker, rangesByBiomarker.get(r.biomarkerId), ctx);
-    const { outOfRange, flag } = computeResultFlag(
-      r.valueNormalized,
-      r.comparator,
-      effective,
+    const { outOfRange, flag } = normalizeResultValue(
+      r.value,
+      r.unit,
       r.biomarker,
+      rangesByBiomarker.get(r.biomarkerId),
+      ctx,
+      r.comparator,
     );
     if (outOfRange === r.outOfRange && flag === r.flag) continue;
     await db.update(labResult).set({ outOfRange, flag }).where(eq(labResult.id, r.id));
@@ -619,7 +640,13 @@ export async function updatePanel(panelId: number, patch: PanelMetaPatch): Promi
  */
 export async function updateResultValue(
   resultId: number,
-  patch: { value: number; unit: string; biomarkerId?: number; comparator?: Comparator | null },
+  patch: {
+    value: number;
+    unit: string;
+    biomarkerId?: number;
+    comparator?: Comparator | null;
+    labRefRangeText?: string | null;
+  },
 ): Promise<void> {
   markSearchIndexStale();
   const rows = await db
@@ -669,6 +696,7 @@ export async function updateResultValue(
       value: patch.value,
       comparator,
       unit: patch.unit,
+      labRefRangeText: patch.labRefRangeText,
       unitNormalized,
       valueNormalized,
       outOfRange,
@@ -907,7 +935,16 @@ export async function updateFinding(
   patch: Partial<Pick<LabFinding, "rawLabel" | "nameEn" | "valueText" | "unit" | "refRangeText">>,
 ): Promise<void> {
   markSearchIndexStale();
-  await db.update(labFinding).set(patch).where(eq(labFinding.id, id));
+  await db
+    .update(labFinding)
+    .set({
+      ...patch,
+      valueNumeric:
+        patch.valueText === undefined
+          ? undefined
+          : (parseResultInput(patch.valueText)?.value ?? null),
+    })
+    .where(eq(labFinding.id, id));
 }
 
 export async function deleteFinding(id: number): Promise<void> {
@@ -1006,13 +1043,10 @@ export type SeriesPoint = {
   labName: string | null;
 };
 
-/** Time series of normalized values for one biomarker (trend chart). */
-export async function getBiomarkerSeries(
-  profileId: number,
-  biomarkerId: number,
-): Promise<SeriesPoint[]> {
+async function readSeries(profileId: number, biomarkerId?: number) {
   const rows = await db
     .select({
+      biomarkerId: labResult.biomarkerId,
       date: labPanel.date,
       value: sql<number>`coalesce(${labResult.valueNormalized}, ${labResult.value})`,
       comparator: labResult.comparator,
@@ -1025,13 +1059,36 @@ export async function getBiomarkerSeries(
     })
     .from(labResult)
     .innerJoin(labPanel, eq(labResult.panelId, labPanel.id))
-    .where(and(eq(labPanel.profileId, profileId), eq(labResult.biomarkerId, biomarkerId)))
+    .where(
+      and(
+        eq(labPanel.profileId, profileId),
+        biomarkerId == null ? undefined : eq(labResult.biomarkerId, biomarkerId),
+      ),
+    )
     .orderBy(asc(labPanel.date), asc(labPanel.id));
   return rows.map((r) => ({
     ...r,
     outOfRange: Boolean(r.outOfRange),
     evaluated: Boolean(r.evaluated),
   }));
+}
+
+export async function getBiomarkerSeries(
+  profileId: number,
+  biomarkerId: number,
+): Promise<SeriesPoint[]> {
+  const rows = await readSeries(profileId, biomarkerId);
+  return rows.map(({ biomarkerId: _id, ...reading }) => reading);
+}
+
+export async function getProfileSeries(profileId: number) {
+  const series = new Map<number, SeriesPoint[]>();
+  for (const { biomarkerId, ...reading } of await readSeries(profileId)) {
+    const points = series.get(biomarkerId) ?? [];
+    points.push(reading);
+    series.set(biomarkerId, points);
+  }
+  return series;
 }
 
 /** Latest normalized value per biomarker — biomarker list page / dashboard. */
@@ -1072,10 +1129,10 @@ export type PanelChange = {
  * "Previous" is the latest reading strictly before this panel in (date, id)
  * order, so re-importing an older panel still compares against the right point.
  */
-export async function getPanelChanges(panelId: number): Promise<PanelChange[]> {
-  const panel = await getPanel(panelId);
-  if (!panel) return [];
-  const results = await getPanelResults(panelId);
+export async function getPanelChanges(
+  panel: LabPanel,
+  results: ResultWithBiomarker[],
+): Promise<PanelChange[]> {
   if (!results.length) return [];
 
   const biomarkerIds = [...new Set(results.map((r) => r.biomarkerId))];
@@ -1117,20 +1174,6 @@ export async function getPanelChanges(panelId: number): Promise<PanelChange[]> {
     const current = pointFromResult({ ...result, date: panel.date });
     return { result, previous, change: changeBetween(previous, current, result.biomarker) };
   });
-}
-
-/** The most recent panel with its per-result changes — dashboard summary. */
-export async function getLatestPanelChanges(
-  profileId: number,
-): Promise<{ panel: LabPanel; changes: PanelChange[] } | null> {
-  const rows = await db
-    .select()
-    .from(labPanel)
-    .where(eq(labPanel.profileId, profileId))
-    .orderBy(desc(labPanel.date), desc(labPanel.id))
-    .limit(1);
-  if (!rows.length) return null;
-  return { panel: rows[0], changes: await getPanelChanges(rows[0].id) };
 }
 
 export type PanelShift = { severity: ChangeSeverity; count: number };
@@ -2125,17 +2168,6 @@ export async function getLinkedAttachment(
 
 // ── needs-review queue ─────────────────────────────────────────────────────
 
-/** Number of panels with at least one result still awaiting verification. */
-export async function countPanelsNeedingReview(profileId: number): Promise<number> {
-  const rows = await db
-    .select({ panelId: labResult.panelId })
-    .from(labResult)
-    .innerJoin(labPanel, eq(labResult.panelId, labPanel.id))
-    .where(and(eq(labPanel.profileId, profileId), isNull(labResult.reviewedAt)))
-    .groupBy(labResult.panelId);
-  return rows.length;
-}
-
 /** Marks one result as verified by the user (clears it from the review queue). */
 export async function markResultReviewed(resultId: number): Promise<void> {
   await db
@@ -2201,7 +2233,7 @@ export type TimelineEvent =
     }
   | { kind: "imaging"; id: number; date: string; title: string; subtitle: string | null };
 
-export async function getTimeline(profileId: number): Promise<TimelineEvent[]> {
+export async function getTimelineRecords(profileId: number) {
   const [panels, visits, diagnoses, meds, allergies, vaccines, symptoms, imaging] =
     await Promise.all([
       listPanels(profileId),
@@ -2219,7 +2251,7 @@ export async function getTimeline(profileId: number): Promise<TimelineEvent[]> {
       kind: "lab_panel",
       id: p.id,
       date: p.date,
-      title: p.labName ? `Labs — ${p.labName}` : "Lab panel",
+      title: p.labName ?? "",
       subtitle: [p.city, p.country].filter(Boolean).join(", ") || null,
       outOfRangeCount: p.outOfRangeCount,
       resultCount: p.resultCount,
@@ -2228,9 +2260,7 @@ export async function getTimeline(profileId: number): Promise<TimelineEvent[]> {
       kind: "visit",
       id: v.id,
       date: v.date,
-      title: v.doctorName
-        ? `Visit — ${v.doctorName}`
-        : `Visit${v.specialty ? ` — ${v.specialty}` : ""}`,
+      title: v.doctorName || v.specialty || "",
       subtitle: [v.clinic, v.city].filter(Boolean).join(", ") || v.specialty,
     })),
     ...diagnoses.map((d): TimelineEvent => ({
@@ -2286,5 +2316,10 @@ export async function getTimeline(profileId: number): Promise<TimelineEvent[]> {
     })),
   ];
 
-  return events.sort((a, b) => b.date.localeCompare(a.date));
+  const timeline = events.sort((a, b) => b.date.localeCompare(a.date));
+  return { timeline, panels, meds, diagnoses, allergies, vaccines };
+}
+
+export async function getTimeline(profileId: number): Promise<TimelineEvent[]> {
+  return (await getTimelineRecords(profileId)).timeline;
 }

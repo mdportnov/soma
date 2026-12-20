@@ -259,3 +259,24 @@ describe("grouping", () => {
     expect(names(g.get("Y")!)).toEqual(["B", "C"]);
   });
 });
+
+it("does not rank an indeterminate threshold as optimal or compare it to its neighbour", () => {
+  const threshold = {
+    date: "2026-01-01",
+    value: 2,
+    comparator: "<" as const,
+    outOfRange: false,
+    evaluated: true,
+  };
+  expect(rangeStatus({ optimalHigh: 3 }, threshold)).toBe("not_evaluated");
+  expect(rangeStatus({ optimalHigh: 3 }, { ...threshold, outOfRange: true })).toBe("out_of_range");
+  const exact = { date: "2026-01-02", value: 3 };
+  expect(lastChangeRatio([threshold, exact])).toBeNull();
+  expect(
+    lastChangeRatio([
+      { ...exact, unit: "mg/L" },
+      { ...exact, unit: "g/L" },
+    ]),
+  ).toBeNull();
+  expect(lastChangeRatio([{ ...exact, evaluated: false }, exact])).toBeNull();
+});

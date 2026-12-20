@@ -1,21 +1,12 @@
 import * as React from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import {
-  Sparkles,
-  TestTubes,
-  Trash2,
-  Pencil,
-  ArrowRight,
-  ClipboardCheck,
-  Plus,
-} from "lucide-react";
+import { TestTubes, Trash2, Pencil, ArrowRight, ClipboardCheck, Plus } from "lucide-react";
 import { useQuery } from "@/hooks/useQuery";
 import { seedState, useSeed, type BiomarkerSeed, type LabPanelSeed } from "@/app/seed";
 import { useHighlight } from "@/hooks/useHighlight";
 import {
   addFindingToPanel,
   addResultToPanel,
-  createPanelFindings,
   createPanelWithResults,
   DuplicateResultError,
   deleteFinding,
@@ -26,6 +17,7 @@ import {
   getPanelResults,
   getPanelSource,
   getProfile,
+  getReferenceRangesByBiomarker,
   listBiomarkers,
   updateFinding,
   updatePanel,
@@ -36,16 +28,21 @@ import { SourceFileButton, SourcePageLink } from "@/components/app/SourceFile";
 import { useToast } from "@/components/app/Toast";
 import { useConfirm } from "@/components/app/Confirm";
 import { undoToastCaveat, type UndoCaveat } from "@/lib/undo-scope";
-import { convertToAlternateScale, parseResultInput } from "@/lib/units";
+import {
+  ageYearsFrom,
+  resolveRange,
+  convertToAlternateScale,
+  formatComparator,
+  parseResultInput,
+} from "@/lib/units";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Loading } from "@/components/app/Loading";
 import { EmptyState } from "@/components/app/EmptyState";
 import { FlagBadge } from "@/components/app/FlagBadge";
-import { DeltaBadge } from "@/components/app/DeltaBadge";
+import { DeltaBadge, UnavailableDelta } from "@/components/app/DeltaBadge";
 import { NotableChanges } from "@/components/app/NotableChanges";
 import { resultReviewReason } from "@/lib/result-review";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field } from "@/components/app/Field";
@@ -142,16 +139,22 @@ export function LabPanelDetail() {
   const [editPanel, setEditPanel] = React.useState<PanelDraft | null>(null);
 
   const { data, loading, reload } = useQuery(async () => {
-    const [panel, results, changes, source, findings, profile, biomarkers] = await Promise.all([
-      getPanel(panelId),
+    const panel = await getPanel(panelId);
+    if (panel?.profileId !== profileId) return { panel: null };
+    const [results, source, findings, profile, biomarkers, ranges] = await Promise.all([
       getPanelResults(panelId),
-      getPanelChanges(panelId),
       getPanelSource(panelId),
       getFindingsByPanel(panelId),
       getProfile(profileId),
       listBiomarkers(),
+      getReferenceRangesByBiomarker(),
     ]);
-    return { panel, results, changes, source, findings, profile, biomarkers };
+    const changes = await getPanelChanges(panel, results);
+    const context = {
+      sex: profile?.sex ?? null,
+      ageYears: ageYearsFrom(profile?.birthDate, new Date(`${panel.date.slice(0, 10)}T00:00:00Z`)),
+    };
+    return { panel, results, changes, source, findings, profile, biomarkers, ranges, context };
   }, [panelId, profileId]);
 
   const parsedResult = parseResultInput(resultDraft.valueText);
@@ -241,6 +244,7 @@ export function LabPanelDetail() {
           comparator: parsedResult.comparator,
           unit: resultDraft.unit.trim(),
           biomarkerId,
+          labRefRangeText: resultDraft.labRefRangeText.trim() || null,
         });
       } else return;
     } catch (e) {
@@ -256,7 +260,11 @@ export function LabPanelDetail() {
     toast.show(t(added ? "labPanelDetail.resultAddedToast" : "labPanelDetail.resultUpdatedToast"));
   };
 
-  const panel = data ? data.panel : (seed?.panel ?? null);
+  const panel = data
+    ? data.panel
+    : seed?.panel.profileId === profileId && seed.panel.id === panelId
+      ? seed.panel
+      : null;
   if (!panel) {
     if (loading || !data) return <Loading />;
     return <EmptyState icon={TestTubes} title={t("labPanelDetail.panelNotFound")} />;
@@ -272,6 +280,9 @@ export function LabPanelDetail() {
     ? results.filter((r) => r.outOfRange).length
     : (seed?.outOfRangeCount ?? 0);
   const changeByResult = new Map(changes.map((c) => [c.result.id, c]));
+  const unevaluated = results.filter(
+    (r) => r.valueNormalized == null || (r.comparator && !r.outOfRange),
+  );
   const needsReview = results.filter((r) => r.reviewedAt == null);
 
   const panelLabel = `${formatDate(panel.date)}${panel.labName ? ` — ${panel.labName}` : ""}`;
@@ -318,8 +329,7 @@ export function LabPanelDetail() {
     toast.showUndo(
       t("labPanelDetail.deletedToast"),
       async () => {
-        const newId = await createPanelWithResults(restoredPanel, resultInputs, biosById);
-        await createPanelFindings(newId, findingInputs);
+        await createPanelWithResults(restoredPanel, resultInputs, biosById, findingInputs);
       },
       { caveat: undoToastCaveat(t, caveats) },
     );
@@ -332,22 +342,28 @@ export function LabPanelDetail() {
         title={panelLabel}
         description={[
           [panel.city, panel.country].filter(Boolean).join(", "),
+          (panel.sampleTypes ?? []).map((s) => t(`types.${s}`)).join(", "),
+          panel.importMethod === "ai"
+            ? t("labPanelDetail.aiImported")
+            : panel.importMethod === "mcp"
+              ? t("labs.importSource.mcp")
+              : null,
           resultCount > 0
-            ? `${resultCount} ${t("labs.tableColumns.results").toLowerCase()}`
+            ? t("labPanelDetail.resultsCount", { count: String(resultCount) })
             : findings.length > 0
-              ? `${findings.length} ${t("labPanelDetail.findingsTitle").toLowerCase()}`
+              ? t("labPanelDetail.findingsCount", { count: String(findings.length) })
               : null,
           // "all in range" only means something when something was measured.
           resultCount === 0
             ? null
             : outOfRange
               ? `${outOfRange} ${t("labPanelDetail.outOfRange")}`
-              : settled && results.every((result) => result.valueNormalized != null)
+              : settled && !unevaluated.length && !needsReview.length
                 ? t("labPanelDetail.allInRange")
                 : null,
-          settled && results.some((result) => result.valueNormalized == null)
+          settled && unevaluated.length > 0
             ? t("verify.notEvaluatedCount", {
-                count: String(results.filter((result) => result.valueNormalized == null).length),
+                count: String(unevaluated.length),
               })
             : null,
           panel.cost != null ? `$${panel.cost.toLocaleString()}` : null,
@@ -356,22 +372,13 @@ export function LabPanelDetail() {
           .join(" · ")}
         actions={
           <>
-            {panel.importMethod === "ai" && (
-              <Badge>
-                <Sparkles className="size-3" /> {t("labPanelDetail.aiImported")}
-              </Badge>
-            )}
-            {(panel.sampleTypes ?? []).map((s) => (
-              <Badge key={s} variant="secondary">
-                {t(`types.${s}`)}
-              </Badge>
-            ))}
             <SourceFileButton attachment={source} />
             <Button
               variant="outline"
               size="icon"
               disabled={!settled}
               onClick={() => setEditPanel(toPanelDraft(panel))}
+              title={t("labPanelDetail.editPanel")}
               aria-label={t("labPanelDetail.editPanel")}
             >
               <Pencil />
@@ -381,6 +388,7 @@ export function LabPanelDetail() {
               size="icon"
               disabled={!settled}
               onClick={() => void removePanel()}
+              title={t("labPanelDetail.deletePanel")}
               aria-label={t("labPanelDetail.deletePanel")}
             >
               <Trash2 className="text-destructive" />
@@ -441,8 +449,8 @@ export function LabPanelDetail() {
             </div>
           )}
 
-          <div className="mb-4">
-            <NotableChanges changes={changes} />
+          <div className="mb-4 empty:hidden">
+            <NotableChanges key={panel.id} changes={changes} />
           </div>
 
           <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
@@ -486,16 +494,26 @@ export function LabPanelDetail() {
                   {findings.length > 0 ? ` ${t("labPanelDetail.findingsOnly")}` : ""}
                 </p>
               ) : (
-                <Table>
+                <Table className="[&_td]:px-2 [&_th]:px-2 [&_td:first-child]:pl-4 [&_th:first-child]:pl-4 [&_td:last-child]:pr-3 [&_th:last-child]:pr-3 [&_td]:[overflow-wrap:anywhere]">
                   <TableHeader>
-                    <TableRow>
-                      <TableHead>{t("labPanelDetail.tableColumns.biomarker")}</TableHead>
+                    <TableRow className="bg-muted/30 last:border-b">
+                      <TableHead className="w-[25%] lg:w-[27%]">
+                        {t("labPanelDetail.tableColumns.biomarker")}
+                      </TableHead>
                       <TableHead numeric>{t("labPanelDetail.tableColumns.value")}</TableHead>
-                      <TableHead numeric>{t("labPanelDetail.tableColumns.change")}</TableHead>
+                      <TableHead numeric title={t("labPanelDetail.tableColumns.change")}>
+                        <span aria-hidden="true" className="lg:hidden">
+                          Δ
+                        </span>
+                        <span className="max-lg:sr-only">
+                          {t("labPanelDetail.tableColumns.change")}
+                        </span>
+                      </TableHead>
                       <TableHead numeric>{t("labPanelDetail.tableColumns.reference")}</TableHead>
                       <TableHead>{t("labPanelDetail.tableColumns.status")}</TableHead>
-                      <TableHead>{t("labPanelDetail.tableColumns.sourceLabel")}</TableHead>
-                      <TableHead>{t("verify.reviewColumn")}</TableHead>
+                      <TableHead actions>
+                        <span className="sr-only">{t("verify.reviewColumn")}</span>
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -529,11 +547,21 @@ export function LabPanelDetail() {
                           >
                             {r.biomarker.canonicalName}
                           </Link>
-                          <p className="text-[11px] text-muted-foreground">
-                            {r.biomarker.category}
-                          </p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                            <span title={t("labPanelDetail.tableColumns.sourceLabel")}>
+                              {r.rawLabel && r.rawLabel !== r.biomarker.canonicalName
+                                ? r.rawLabel
+                                : r.biomarker.category}
+                            </span>
+                            <SourcePageLink attachment={source} page={r.sourcePage} />
+                          </div>
+                          {r.reviewedAt == null && (
+                            <p className="mt-1 text-xs text-warning-strong">
+                              {t(resultReviewReason(r))}
+                            </p>
+                          )}
                         </TableCell>
-                        <TableCell numeric className="whitespace-nowrap">
+                        <TableCell numeric className="font-medium">
                           <span
                             className={cn(r.comparator && "underline decoration-dotted")}
                             title={r.comparator ? t("labPanelDetail.thresholdHint") : undefined}
@@ -561,20 +589,16 @@ export function LabPanelDetail() {
                               return (
                                 <DeltaBadge change={pc.change} unit={r.unitNormalized ?? r.unit} />
                               );
-                            // Has a prior reading but no change = units weren't comparable.
                             if (pc?.previous)
                               return (
-                                <span
-                                  className="text-[11px] text-muted-foreground"
-                                  title={t("insights.unitChanged")}
-                                >
-                                  {t("insights.unitChangedShort")}
-                                </span>
+                                <UnavailableDelta
+                                  threshold={!!(r.comparator || pc.previous.comparator)}
+                                />
                               );
                             return <span className="text-xs text-muted-foreground">—</span>;
                           })()}
                         </TableCell>
-                        <TableCell numeric className="whitespace-nowrap text-muted-foreground">
+                        <TableCell numeric className="text-[13px] text-muted-foreground">
                           {(() => {
                             // A result normalized onto an alternate scale (Lp(a) in
                             // mg/dL) was flagged against that scale's range, so the
@@ -587,8 +611,11 @@ export function LabPanelDetail() {
                             const { refLow, refHigh, unit } = alt
                               ? { refLow: alt.refLow, refHigh: alt.refHigh, unit: alt.unit }
                               : {
-                                  refLow: r.biomarker.refLow,
-                                  refHigh: r.biomarker.refHigh,
+                                  ...resolveRange(
+                                    r.biomarker,
+                                    settled.ranges.get(r.biomarkerId),
+                                    settled.context,
+                                  ),
                                   unit: r.biomarker.defaultUnit,
                                 };
                             const soma =
@@ -600,7 +627,7 @@ export function LabPanelDetail() {
                                 {soma}
                                 {r.labRefRangeText && (
                                   <p
-                                    className="max-w-48 truncate text-[11px]"
+                                    className="mt-0.5 max-w-48 text-xs"
                                     title={`${t("labPanelDetail.labRangeHint")}\n${r.labRefRangeText}`}
                                   >
                                     {t("labPanelDetail.labRange")}: {r.labRefRangeText}
@@ -614,70 +641,60 @@ export function LabPanelDetail() {
                           <FlagBadge
                             flag={r.outOfRange ? r.flag : null}
                             evaluated={r.valueNormalized != null}
+                            comparator={r.comparator}
                           />
                         </TableCell>
-                        <TableCell className="max-w-52 text-xs text-muted-foreground">
-                          <div className="flex flex-col gap-0.5">
-                            <span className="block truncate" title={r.rawLabel ?? undefined}>
-                              {r.rawLabel ?? "—"}
-                            </span>
-                            <div className="flex items-center gap-1">
-                              <Button
-                                variant="ghost"
-                                size="iconSm"
-                                aria-label={t("common.edit")}
-                                onClick={() => {
-                                  setEditResult(r);
-                                  setResultError(null);
-                                  setResultDraft({
-                                    biomarkerId: String(r.biomarkerId),
-                                    valueText: formatResult(r.value, r.comparator, 6),
-                                    unit: r.unit,
-                                    labRefRangeText: r.labRefRangeText ?? "",
-                                  });
-                                }}
-                              >
-                                <Pencil />
-                              </Button>
-                              {/* Trusted rows (exact/manual) carry no badge — the absence
-                            is the signal; only uncertain mappings are flagged. */}
-                              {r.confidence === "translated" || r.confidence === "fuzzy" ? (
-                                <Badge variant="warning" className="text-[10px]">
-                                  {r.confidence}
-                                </Badge>
-                              ) : r.confidence === "ai" ? (
-                                <Badge className="text-[10px]">AI</Badge>
-                              ) : null}
-                              <SourcePageLink attachment={source} page={r.sourcePage} />
-                            </div>
+                        <TableCell actions>
+                          <div className="flex items-center gap-0.5">
+                            <Link
+                              to={`/labs/${panelId}/verify?${r.reviewedAt == null ? "" : "all=1&"}result=${r.id}`}
+                              state={drillState}
+                              aria-label={t(
+                                r.reviewedAt == null
+                                  ? "needsReview.verifyAction"
+                                  : "labPanelDetail.recheck",
+                              )}
+                              title={[
+                                r.reviewedAt == null
+                                  ? t("needsReview.verifyAction")
+                                  : t("labPanelDetail.recheck"),
+                                r.confidence,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                              className={cn(
+                                buttonVariants({ variant: "ghost", size: "iconSm" }),
+                                r.reviewedAt == null
+                                  ? "bg-warning/15 text-warning-strong lg:w-auto lg:px-2 lg:text-xs"
+                                  : "text-muted-foreground",
+                              )}
+                            >
+                              <ClipboardCheck />
+                              {r.reviewedAt == null && (
+                                <span className="hidden lg:inline">
+                                  {t("needsReview.globalCta")}
+                                </span>
+                              )}
+                            </Link>
+                            <Button
+                              variant="ghost"
+                              size="iconSm"
+                              title={t("common.edit")}
+                              aria-label={t("common.edit")}
+                              onClick={() => {
+                                setEditResult(r);
+                                setResultError(null);
+                                setResultDraft({
+                                  biomarkerId: String(r.biomarkerId),
+                                  valueText: `${formatComparator(r.comparator)}${r.value}`,
+                                  unit: r.unit,
+                                  labRefRangeText: r.labRefRangeText ?? "",
+                                });
+                              }}
+                            >
+                              <Pencil />
+                            </Button>
                           </div>
-                        </TableCell>
-                        <TableCell className="min-w-44 max-w-56">
-                          {r.reviewedAt == null ? (
-                            <div className="space-y-2">
-                              <p className="text-xs text-warning-strong">
-                                {t(resultReviewReason(r))}
-                              </p>
-                              <Link
-                                to={`/labs/${panelId}/verify?result=${r.id}`}
-                                state={drillState}
-                                className={buttonVariants({ variant: "outline", size: "sm" })}
-                              >
-                                {t("needsReview.verifyAction")} <ArrowRight />
-                              </Link>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">
-                              {t("needsReview.reviewed")} ·{" "}
-                              <Link
-                                to={`/labs/${panelId}/verify?all=1&result=${r.id}`}
-                                state={drillState}
-                                className="text-primary hover:underline"
-                              >
-                                {t("labPanelDetail.recheck")}
-                              </Link>
-                            </span>
-                          )}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -707,8 +724,8 @@ export function LabPanelDetail() {
                     {findings.map((f) => (
                       <TableRow
                         key={f.id}
-                        ref={highlight.id === f.id ? highlight.ref : undefined}
-                        className={highlight.className(f.id)}
+                        ref={highlightFindings && highlight.id === f.id ? highlight.ref : undefined}
+                        className={highlightFindings ? highlight.className(f.id) : undefined}
                       >
                         <TableCell className="max-w-64">
                           <p className="whitespace-normal break-words text-sm">{f.rawLabel}</p>
@@ -843,7 +860,7 @@ export function LabPanelDetail() {
                   aria-label={t("labPanelDetail.tableColumns.biomarker")}
                   value={resultDraft.biomarkerId || null}
                   onChange={(v) => {
-                    const bio = data?.biomarkers.find((b) => String(b.id) === v);
+                    const bio = settled.biomarkers.find((b) => String(b.id) === v);
                     setResultError(null);
                     setResultDraft({
                       ...resultDraft,
@@ -872,16 +889,14 @@ export function LabPanelDetail() {
                   onChange={(e) => setResultDraft({ ...resultDraft, unit: e.target.value })}
                 />
               </Field>
-              {addingResult && (
-                <Field label={t("labPanelDetail.labRangeField")}>
-                  <Input
-                    value={resultDraft.labRefRangeText}
-                    onChange={(e) =>
-                      setResultDraft({ ...resultDraft, labRefRangeText: e.target.value })
-                    }
-                  />
-                </Field>
-              )}
+              <Field label={t("labPanelDetail.labRangeField")}>
+                <Input
+                  value={resultDraft.labRefRangeText}
+                  onChange={(e) =>
+                    setResultDraft({ ...resultDraft, labRefRangeText: e.target.value })
+                  }
+                />
+              </Field>
               {resultError && (
                 <p role="alert" className="text-sm text-destructive">
                   {resultError}

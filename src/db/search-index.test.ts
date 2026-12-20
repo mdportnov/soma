@@ -106,7 +106,7 @@ describe("recordRoute", () => {
 
   it("opens a nested row inside its parent", () => {
     expect(recordRoute("lab_result", 55, 3)).toBe("/labs/3?highlight=55");
-    expect(recordRoute("lab_finding", 56, 3)).toBe("/labs/3?highlight=56");
+    expect(recordRoute("lab_finding", 56, 3)).toBe("/labs/3?highlight=56&section=findings");
     expect(recordRoute("prescription", 4, 20)).toBe("/visits/20");
   });
 

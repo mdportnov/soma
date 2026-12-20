@@ -91,7 +91,9 @@ export function formatResult(
   digits = 2,
 ): string {
   if (v == null) return "—";
-  return `${formatComparator(comparator)}${formatValue(v, digits)}`;
+  const rounded = formatValue(v, digits);
+  const value = comparator || (v !== 0 && Number(rounded) === 0) ? String(v) : rounded;
+  return `${formatComparator(comparator)}${value}`;
 }
 
 /**

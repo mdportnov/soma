@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Customize the dashboard: drag cards by their name, switch each between half
+  and full width, hide cards and quick-action tiles, and reset in one click. New
+  cards show what is going on now (ongoing illness with "Recovered", current
+  medications), weight with its 30-day change and blood pressure with its stage,
+  illness this year by month, the last 7 days of lifestyle logs and re-tests due
+  soon. Cards without data stay hidden instead of showing empty banners.
+- Log from anywhere: W, B, S, I and M open the weight, blood pressure, symptom,
+  illness and medication forms on any screen, "/" opens search and "?" lists all
+  shortcuts. Typing "weight 77.4" or "125/82 64" into ⌘K saves the reading with
+  one Enter, and new entries can be undone from the toast.
+- ⌘K finds settings sections by everyday words ("theme", "password", "units").
+- The symptom form offers a catalog of 95 common symptoms in both languages,
+  one-click chips for frequent ones and a coloured 1–10 severity scale.
+- Connect an AI provider right on the AI page or during import: pick a provider,
+  open its key page, paste the key, and Soma checks it and turns AI on.
+- Settings let you choose the first day of the week and the page the app opens
+  on. The date picker follows the interface language.
+
 - Log bouts of illness with when you fell ill and recovered. "Ill now" shows the
   day count and a one-click "Recovered", and past illnesses are grouped by year
   with how many times and days you were ill. The dashboard and the AI assistant
@@ -47,6 +65,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   report that still overflows is reported instead of half-read.
 
 ### Changed
+
+- Dialogs no longer blur the background, focus the first text field on open and
+  resize smoothly with their content; button groups became a sliding segmented
+  control.
 
 - Keep OpenRouter reasoning models' thinking across tool calls in chat.
 - Allow text-only models for chat. Document import explains when the selected

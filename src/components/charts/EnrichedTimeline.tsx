@@ -1,3 +1,4 @@
+import { recordRoute } from "@/db/search-index";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronDown } from "lucide-react";
@@ -131,27 +132,6 @@ export function EnrichedTimeline({
     cursor.setUTCMonth(cursor.getUTCMonth() + 1);
   }
 
-  const eventTarget = (e: TimelineEvent): string => {
-    switch (e.kind) {
-      case "lab_panel":
-        return `/labs/${e.id}`;
-      case "visit":
-        return `/visits/${e.id}`;
-      case "medication":
-        return "/medications";
-      case "diagnosis":
-        return "/diagnoses";
-      case "allergy":
-        return "/allergies";
-      case "vaccine":
-        return "/vaccines";
-      case "symptom":
-        return "/journal?tab=symptoms";
-      case "imaging":
-        return `/imaging/${e.id}`;
-    }
-  };
-
   const nowX = visible(now) ? pos(now) : null;
   const hasShifts =
     enabled.has("lab_panel") &&
@@ -216,8 +196,11 @@ export function EnrichedTimeline({
             {ticks.map((tick) => (
               <span
                 key={tick.t}
-                className="absolute bottom-1 -translate-x-1/2 text-[10px] font-medium text-muted-foreground"
-                style={{ left: `${pos(tick.t)}%` }}
+                className={cn(
+                  "absolute bottom-1 -translate-x-1/2 whitespace-nowrap text-[10px] font-medium text-muted-foreground",
+                  rangeMonths === 12 && new Date(tick.t).getUTCMonth() % 2 === 1 && "max-lg:hidden",
+                )}
+                style={{ left: `clamp(1.25rem, ${pos(tick.t)}%, calc(100% - 1.25rem))` }}
               >
                 {tick.label}
               </span>
@@ -243,7 +226,9 @@ export function EnrichedTimeline({
                       key={`${e.kind}-${e.id}`}
                       content={
                         <div className="space-y-0.5">
-                          <div className="font-semibold text-pretty">{e.title}</div>
+                          <div className="font-semibold text-pretty">
+                            {e.title || labels[e.kind]}
+                          </div>
                           <div className="text-muted-foreground tabular-nums">
                             {formatDate(e.date)}
                           </div>
@@ -257,8 +242,8 @@ export function EnrichedTimeline({
                       }
                     >
                       <button
-                        aria-label={`${e.title} — ${formatDate(e.date)}`}
-                        onClick={() => navigate(eventTarget(e))}
+                        aria-label={`${e.title || labels[e.kind]} — ${formatDate(e.date)}`}
+                        onClick={() => navigate(recordRoute(e.kind, e.id))}
                         className="group absolute top-1/2 flex size-6 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center"
                         style={{ left: `${x}%` }}
                       >

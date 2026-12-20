@@ -57,6 +57,7 @@ function daysBetween(from: string, to: string): number {
 
 /** Labels are resolved by the caller, so the module stays UI-agnostic. */
 export type DigestLabels = {
+  flagged: (count: number) => string;
   biomarkers: (count: number) => string;
   diagnoses: (count: number, names: string) => string;
   medicationsEnding: (count: number, names: string) => string;
@@ -66,11 +67,12 @@ export type DigestLabels = {
 
 export type DigestInput = {
   today: string;
-  latestChanges: { changes: PanelChange[] } | null;
+  latestChanges: { panel: { id: number; outOfRangeCount: number }; changes: PanelChange[] } | null;
   diagnoses: Diagnosis[];
   medications: Medication[];
   allergies: Allergy[];
   reviewCount: number;
+  reviewRoute: string;
   /** Window (in days from today) within which an ending medication is "soon". */
   medsEndingWithinDays?: number;
   /** Genuinely actionable vaccines (overdue adult boosters + lapsed certificates),
@@ -95,7 +97,8 @@ export function buildDashboardDigest(input: DigestInput, labels: DigestLabels): 
   const worsened = (latestChanges?.changes ?? []).filter(
     (c) => c.change?.notable && c.change.trajectory === "worsened",
   );
-  if (worsened.length) {
+  const flagged = latestChanges?.panel.outOfRangeCount ?? 0;
+  if (latestChanges && (worsened.length || flagged)) {
     const severity = worsened.reduce<ChangeSeverity>(
       (acc, c) =>
         SEVERITY_RANK[c.change!.severity] > SEVERITY_RANK[acc] ? c.change!.severity : acc,
@@ -103,10 +106,10 @@ export function buildDashboardDigest(input: DigestInput, labels: DigestLabels): 
     );
     attention.push({
       type: "biomarker",
-      severity,
-      label: labels.biomarkers(worsened.length),
-      route: "/labs",
-      count: worsened.length,
+      severity: flagged ? "alert" : severity,
+      label: flagged ? labels.flagged(flagged) : labels.biomarkers(worsened.length),
+      route: `/labs/${latestChanges.panel.id}`,
+      count: flagged || worsened.length,
     });
   }
 
@@ -147,7 +150,7 @@ export function buildDashboardDigest(input: DigestInput, labels: DigestLabels): 
       type: "review",
       severity: "info",
       label: labels.review(reviewCount),
-      route: "/labs",
+      route: input.reviewRoute,
       count: reviewCount,
     });
   }

@@ -170,7 +170,9 @@ export function DurationTimeline({
             const rightFrac = frac(m.end ? ts(m.end) : now);
             const widthPct = Math.max((rightFrac - leftFrac) * 100, 0);
             const barPx = (rightFrac - leftFrac) * trackPx;
-            const labelInside = trackPx > 0 && barPx >= measureLabel(m.label) + 16;
+            const labelWidth = measureLabel(m.label) + 16;
+            const labelInside = trackPx > 0 && barPx >= labelWidth;
+            const before = (1 - rightFrac) * trackPx < labelWidth && leftFrac > 1 - rightFrac;
             const range = `${formatDate(m.start)} → ${m.end ? formatDate(m.end) : t("timeline.now")}`;
 
             return (
@@ -207,8 +209,20 @@ export function DurationTimeline({
                 )}
                 {!labelInside && (
                   <span
-                    className="pointer-events-none absolute top-1/2 -translate-y-1/2 whitespace-nowrap pl-2 text-[11px] font-medium text-foreground"
-                    style={{ left: `${rightFrac * 100}%` }}
+                    className="pointer-events-none absolute top-1/2 -translate-y-1/2 truncate text-[11px] font-medium text-foreground"
+                    style={
+                      before
+                        ? {
+                            right: `${(1 - leftFrac) * 100}%`,
+                            maxWidth: `${leftFrac * 100}%`,
+                            paddingRight: 8,
+                          }
+                        : {
+                            left: `${rightFrac * 100}%`,
+                            maxWidth: `${(1 - rightFrac) * 100}%`,
+                            paddingLeft: m.end ? 10 : 16,
+                          }
+                    }
                   >
                     {m.label}
                   </span>

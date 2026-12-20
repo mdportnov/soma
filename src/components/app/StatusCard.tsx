@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
  * Compact record card with a fixed three-row anatomy so every card in a grid
  * lines up regardless of which data it has:
  *
- *   ┌ title ……………………………………………… [status] ┐   header — name truncates, status never wraps
+ *   ┌ title ……………………………………………… [status] ┐   header
  *   │ value  unit                 (aside)  │   body   — primary figure left, trend/visual right
  *   │ meta                    [tag]  (act) │   footer — date/context left, secondary tag right
  *   ├ children (optional, variable height) ┤   related links, notes — outside the link
@@ -14,8 +14,6 @@ import { cn } from "@/lib/utils";
  *
  * Rules the whole app follows with this card:
  * - Status lives next to the NAME (header right), never next to the value.
- * - The value row is reserved even without data — pass a placeholder — so
- *   cards never change height with content.
  * - ONE action → `action`: the footer's right corner, revealed on hover /
  *   focus, the footer reserving its width so nothing shifts.
  *   TWO OR MORE actions → `actions`: a persistent bar under the rows (hidden
@@ -41,6 +39,7 @@ export function StatusCard({
   actions,
   children,
   muted = false,
+  compactFooter = false,
   className,
   state,
   motionKey,
@@ -64,31 +63,47 @@ export function StatusCard({
   children?: React.ReactNode;
   /** Recede visually (e.g. dictionary entries without readings, resolved records). */
   muted?: boolean;
+  compactFooter?: boolean;
   className?: string;
 }) {
   const rows = (
     <>
-      <div className="flex h-5 items-center justify-between gap-2">
-        <p className="min-w-0 truncate text-sm font-medium selectable">{title}</p>
+      <div className="flex min-h-5 items-start justify-between gap-2">
+        <p
+          title={typeof title === "string" ? title : undefined}
+          className={cn(
+            "min-w-0 text-sm font-medium selectable [overflow-wrap:anywhere]",
+            compactFooter && "text-[15px] font-semibold tracking-tight",
+          )}
+        >
+          {title}
+        </p>
         {status && <span className="flex shrink-0 items-center">{status}</span>}
-      </div>
-      <div className="flex h-8 items-center justify-between gap-2">
-        <div className="min-w-0 flex-1 truncate">{value}</div>
-        {aside}
       </div>
       <div
         className={cn(
-          "flex h-6 items-center justify-between gap-2 text-[11px] text-muted-foreground",
-          action && "pr-8",
+          "flex items-center justify-between gap-2",
+          !compactFooter && "mt-auto min-h-8",
         )}
       >
-        <span className="min-w-0 truncate">{meta}</span>
-        {tag && <span className="flex shrink-0 items-center">{tag}</span>}
+        <div className={cn("min-w-0 flex-1", !compactFooter && "truncate")}>{value}</div>
+        {aside}
       </div>
+      {!compactFooter && (
+        <div
+          className={cn(
+            "flex h-6 items-center justify-between gap-2 text-[11px] text-muted-foreground",
+            action && "pr-8",
+          )}
+        >
+          <span className="min-w-0 truncate">{meta}</span>
+          {tag && <span className="flex shrink-0 items-center">{tag}</span>}
+        </div>
+      )}
     </>
   );
   const rowsClass = cn(
-    "flex flex-col gap-1.5 p-3",
+    "flex flex-1 flex-col gap-1.5 p-3",
     actions || children ? "rounded-t-[inherit]" : "rounded-[inherit]",
     to &&
       "press hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
@@ -98,7 +113,7 @@ export function StatusCard({
     <div
       className={cn(
         "group/card relative flex h-full flex-col rounded-xl border bg-card",
-        muted && "border-dashed bg-transparent opacity-60 hover:opacity-100",
+        muted && "bg-transparent text-muted-foreground hover:text-foreground",
         className,
       )}
       data-motion-key={motionKey}
@@ -110,14 +125,22 @@ export function StatusCard({
       ) : (
         <div className={rowsClass}>{rows}</div>
       )}
-      {children && <div className="border-t px-3 py-2">{children}</div>}
+      {children && <div className="border-t px-3 py-2 empty:hidden">{children}</div>}
       {actions && (
-        <div className="mt-auto flex flex-wrap items-center justify-end gap-1.5 border-t px-2 py-2">
+        <div
+          className={cn(
+            "mt-auto flex flex-wrap items-center justify-end gap-1.5 border-t px-2 py-2",
+            compactFooter && "gap-0.5 border-border/60 py-1.5 pl-3",
+          )}
+        >
+          {compactFooter && (
+            <span className="mr-auto text-xs tabular-nums text-muted-foreground">{meta}</span>
+          )}
           {actions}
         </div>
       )}
       {action && !actions && (
-        <div className="absolute bottom-2.5 right-2.5 flex items-center opacity-0 transition-opacity group-hover/card:opacity-100 focus-within:opacity-100">
+        <div className="absolute bottom-2.5 right-2.5 flex items-center opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100 [@media(hover:none)]:opacity-100 focus-within:opacity-100">
           {action}
         </div>
       )}

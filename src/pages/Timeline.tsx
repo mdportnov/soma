@@ -1,4 +1,6 @@
 import * as React from "react";
+import { Link } from "react-router-dom";
+import { recordRoute } from "@/db/search-index";
 import { CalendarRange, MoveHorizontal, Search, SlidersHorizontal } from "lucide-react";
 import { useApp } from "@/app/AppContext";
 import { useQuery } from "@/hooks/useQuery";
@@ -249,41 +251,48 @@ export function Timeline() {
           <div className="rounded-xl border bg-card">
             <ul className="divide-y">
               {filtered.map((e) => (
-                <li key={`${e.kind}-${e.id}`} className="flex items-center gap-3 px-4 py-2.5">
-                  <span className="w-24 shrink-0 text-xs text-muted-foreground">
-                    {formatDate(e.date)}
-                  </span>
-                  <Badge
-                    variant={
-                      e.kind === "lab_panel"
-                        ? "default"
-                        : e.kind === "medication"
-                          ? "success"
-                          : e.kind === "diagnosis"
-                            ? "warning"
-                            : "secondary"
-                    }
+                <li key={`${e.kind}-${e.id}`}>
+                  <Link
+                    to={recordRoute(e.kind, e.id)}
+                    className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   >
-                    {e.kind === "lab_panel"
-                      ? t("timeline.eventKinds.labs")
-                      : t(`timeline.eventKinds.${e.kind}`)}
-                  </Badge>
-                  <span className="min-w-0 flex-1 truncate text-sm">{e.title}</span>
-                  {e.kind === "medication" && (
-                    <span className="text-xs text-muted-foreground">
-                      → {e.endDate ? formatDate(e.endDate) : t("timeline.now")}
+                    <span className="w-24 shrink-0 text-xs text-muted-foreground">
+                      {formatDate(e.date)}
                     </span>
-                  )}
-                  {e.kind === "lab_panel" && e.outOfRangeCount > 0 && (
-                    <Badge variant="warning">
-                      {e.outOfRangeCount} {t("timeline.outOfRange")}
+                    <Badge
+                      variant={
+                        e.kind === "lab_panel"
+                          ? "default"
+                          : e.kind === "medication"
+                            ? "success"
+                            : e.kind === "diagnosis"
+                              ? "warning"
+                              : "secondary"
+                      }
+                    >
+                      {e.kind === "lab_panel"
+                        ? t("timeline.eventKinds.labs")
+                        : t(`timeline.eventKinds.${e.kind}`)}
                     </Badge>
-                  )}
-                  {e.subtitle && (
-                    <span className="hidden max-w-48 truncate text-xs text-muted-foreground lg:block">
-                      {e.subtitle}
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-sm">
+                      {e.title || labels[e.kind]}
                     </span>
-                  )}
+                    {e.kind === "medication" && (
+                      <span className="text-xs text-muted-foreground">
+                        → {e.endDate ? formatDate(e.endDate) : t("timeline.now")}
+                      </span>
+                    )}
+                    {e.kind === "lab_panel" && e.outOfRangeCount > 0 && (
+                      <Badge variant="warning">
+                        {e.outOfRangeCount} {t("timeline.outOfRange")}
+                      </Badge>
+                    )}
+                    {e.subtitle && (
+                      <span className="hidden max-w-48 truncate text-xs text-muted-foreground lg:block">
+                        {e.subtitle}
+                      </span>
+                    )}
+                  </Link>
                 </li>
               ))}
             </ul>

@@ -2,7 +2,6 @@ import * as React from "react";
 import { Link } from "react-router-dom";
 import {
   Activity,
-  AlertTriangle,
   CalendarRange,
   ChevronRight,
   ClipboardCheck,
@@ -15,23 +14,19 @@ import {
   Stethoscope,
   Syringe,
   TestTubes,
-  TrendingDown,
 } from "lucide-react";
 import { useApp } from "@/app/AppContext";
 import { useQuery } from "@/hooks/useQuery";
 import { useI18n } from "@/lib/i18n";
 import {
-  countPanelsNeedingReview,
-  getLatestPanelChanges,
+  getTimelineRecords,
+  getPanelResults,
+  getPanelChanges,
   getProfile,
-  getTimeline,
-  listAllergies,
-  listDiagnoses,
-  listMedications,
-  listPanels,
-  listVaccines,
   hiddenVaccineReminders,
 } from "@/db/repos";
+import { recordRoute } from "@/db/search-index";
+import { reviewPath } from "@/lib/lab-archive";
 import { buildDashboardDigest, type AttentionType } from "@/lib/dashboard-digest";
 import { loadDashboardWidgets } from "@/lib/dashboard-prefs";
 import {
@@ -40,7 +35,7 @@ import {
   isGradedTier,
   VACCINE_SCHEDULE,
 } from "@/lib/vaccine-schedule";
-import { getConfiguredProvider } from "@/ai";
+import { hasAiConfiguration } from "@/ai";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Loading } from "@/components/app/Loading";
 import { EmptyState } from "@/components/app/EmptyState";
@@ -49,12 +44,12 @@ import { NotableChanges } from "@/components/app/NotableChanges";
 import { HealthVerdict } from "@/components/app/HealthVerdict";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { formatDate, todayISO } from "@/lib/utils";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn, formatDate, todayISO } from "@/lib/utils";
 import { settingsPath } from "@/lib/settings-navigation";
 
 const ATTENTION_ICON: Record<AttentionType, typeof Activity> = {
-  biomarker: TrendingDown,
+  biomarker: TestTubes,
   diagnosis: Stethoscope,
   medication: Pill,
   vaccine: Syringe,
@@ -66,40 +61,20 @@ export function Dashboard() {
   const { profileId } = useApp();
 
   const { data, loading } = useQuery(async () => {
-    const [
-      panels,
-      meds,
-      diagnoses,
-      allergies,
-      vaccines,
-      profile,
-      timeline,
-      latestChanges,
-      reviewCount,
-      aiProvider,
-    ] = await Promise.all([
-      listPanels(profileId),
-      listMedications(profileId),
-      listDiagnoses(profileId),
-      listAllergies(profileId),
-      listVaccines(profileId),
+    const [records, profile] = await Promise.all([
+      getTimelineRecords(profileId),
       getProfile(profileId),
-      getTimeline(profileId),
-      getLatestPanelChanges(profileId),
-      countPanelsNeedingReview(profileId),
-      getConfiguredProvider(),
     ]);
+    const panel = records.panels[0];
+    const latestChanges = panel
+      ? { panel, changes: await getPanelChanges(panel, await getPanelResults(panel.id)) }
+      : null;
     return {
-      panels,
-      meds,
-      diagnoses,
-      allergies,
-      vaccines,
+      ...records,
       profile,
-      timeline,
       latestChanges,
-      reviewCount,
-      aiConfigured: !!aiProvider,
+      reviewCount: records.panels.filter((p) => p.needsReviewCount > 0).length,
+      aiConfigured: hasAiConfiguration(),
     };
   }, [profileId]);
 
@@ -122,6 +97,7 @@ export function Dashboard() {
     aiConfigured,
   } = data;
   const latestPanel = panels[0] ?? null;
+  const reviewRoute = reviewPath(panels);
   const activeMeds = meds.filter((m) => !m.endDate);
   const recent = timeline.slice(0, 8);
   const isEmpty = timeline.length === 0;
@@ -146,6 +122,7 @@ export function Dashboard() {
       medications: meds,
       allergies,
       reviewCount,
+      reviewRoute,
       vaccineActionable,
     },
     {
@@ -153,6 +130,7 @@ export function Dashboard() {
         count === 1
           ? t("dashboard.attention.biomarkersOne")
           : t("dashboard.attention.biomarkersMany", { count: String(count) }),
+      flagged: (count) => t("dashboard.attention.flagged", { count: String(count) }),
       diagnoses: (count, names) =>
         count === 1
           ? t("dashboard.attention.diagnosesOne", { names })
@@ -179,29 +157,40 @@ export function Dashboard() {
         ? t("dashboard.verdict.attentionOne")
         : t("dashboard.verdict.attentionMany", { count: String(digest.attentionCount) });
 
-  // The review queue keeps its dedicated card (with a CTA) below; it still counts
-  // toward the verdict, so we drop only its row from the inline attention list.
-  const attentionRows = digest.attention.filter((a) => a.type !== "review");
+  const attentionRows = digest.attention.filter((item) =>
+    widgets.has(item.type === "review" ? "review" : "attention"),
+  );
+  const showVerdict = widgets.has("verdict") && !isEmpty;
+  const setup = (
+    <GettingStarted
+      hasLabs={panels.length > 0}
+      hasMeds={meds.length > 0}
+      aiEnabled={aiConfigured}
+    />
+  );
 
   const stats = [
-    { label: t("dashboard.stats.labPanels"), value: panels.length, icon: TestTubes, to: "/labs" },
+    { label: t("dashboard.stats.labPanels"), value: panels.length, to: "/labs" },
     {
       label: t("dashboard.stats.outOfRangeLatest"),
-      value: latestPanel ? latestPanel.outOfRangeCount : "—",
-      icon: AlertTriangle,
+      title: latestPanel
+        ? `${t("dashboard.stats.outOfRangeLatest")} · ${formatDate(latestPanel.date)}`
+        : undefined,
+      value:
+        latestPanel && latestPanel.resultCount > latestPanel.unevaluatedCount
+          ? latestPanel.outOfRangeCount
+          : "—",
       to: latestPanel ? `/labs/${latestPanel.id}` : "/labs",
       alert: !!latestPanel && latestPanel.outOfRangeCount > 0,
     },
     {
       label: t("dashboard.stats.activeMedications"),
       value: activeMeds.length,
-      icon: Pill,
       to: "/medications",
     },
     {
       label: t("dashboard.stats.lastLabDraw"),
       value: latestPanel ? formatDate(latestPanel.date) : "—",
-      icon: Activity,
       to: latestPanel ? `/labs/${latestPanel.id}` : "/labs",
     },
   ];
@@ -210,12 +199,9 @@ export function Dashboard() {
     <>
       <PageHeader
         title={t("pages.dashboard.title")}
-        description={t("pages.dashboard.description")}
         actions={
-          <Link to="/emergency">
-            <Button variant="outline">
-              <HeartPulse /> {t("emergency.openCard")}
-            </Button>
+          <Link to="/emergency" className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <HeartPulse /> {t("emergency.openCard")}
           </Link>
         }
       />
@@ -241,11 +227,7 @@ export function Dashboard() {
         </Link>
       )}
 
-      <GettingStarted
-        hasLabs={panels.length > 0}
-        hasMeds={meds.length > 0}
-        aiEnabled={aiConfigured}
-      />
+      {isEmpty && setup}
 
       {/* Floor for an over-customized dashboard: hiding every card would leave a
           blank screen, so point the way back to the toggles instead. */}
@@ -268,66 +250,64 @@ export function Dashboard() {
         </Card>
       )}
 
-      {/* On a brand-new (empty) account the checklist is the hero — a green
-          "all calm" verdict there is hollow, so show it only once data exists. */}
-      {widgets.has("verdict") && !isEmpty && (
-        <HealthVerdict status={digest.status} message={verdictMessage} className="mb-6" />
+      {showVerdict && !attentionRows.length && (
+        <HealthVerdict status={digest.status} message={verdictMessage} className="mb-4" />
       )}
 
       {widgets.has("stats") && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 overflow-hidden rounded-xl border bg-card sm:grid-cols-[1fr_1fr_1fr_1.2fr]">
           {stats.map((s) => (
-            <Link key={s.label} to={s.to}>
-              <Card className="transition-colors hover:bg-muted/40">
-                <CardContent className="flex items-center gap-3 p-4">
-                  <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary">
-                    <s.icon className="size-4 text-secondary-foreground" />
-                  </div>
-                  <div className="min-w-0">
-                    <p
-                      className={
-                        "truncate text-lg font-semibold " + (s.alert ? "text-destructive" : "")
-                      }
-                    >
-                      {s.value}
-                    </p>
-                    <p className="truncate text-[11px] text-muted-foreground">{s.label}</p>
-                  </div>
-                </CardContent>
-              </Card>
+            <Link
+              key={s.label}
+              to={s.to}
+              title={s.title}
+              className="flex min-w-0 flex-col gap-1 px-3 py-3.5 tabular-nums transition-colors even:border-l hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-sm:[&:nth-child(n+3)]:border-t sm:not-first:border-l lg:px-5 lg:py-4"
+            >
+              <span
+                className={cn(
+                  "text-lg font-semibold tracking-tight lg:text-xl",
+                  s.alert && "text-warning-strong",
+                )}
+              >
+                {s.value}
+              </span>
+              <span className="text-xs leading-4 text-muted-foreground">{s.label}</span>
             </Link>
           ))}
         </div>
       )}
 
-      {widgets.has("attention") && attentionRows.length > 0 && (
-        <Card className="mt-6">
-          <CardHeader>
-            <CardTitle>{t("dashboard.attention.title")}</CardTitle>
+      {attentionRows.length > 0 && (
+        <Card className="mt-4">
+          <CardHeader className="pb-1 pt-4">
+            <CardTitle>{showVerdict ? verdictMessage : t("dashboard.attention.title")}</CardTitle>
           </CardHeader>
-          <CardContent>
-            <ul className="divide-y">
+          <CardContent className="px-2 pb-2 pt-1">
+            <ul>
               {attentionRows.map((item) => {
                 const Icon = ATTENTION_ICON[item.type];
                 return (
                   <li key={item.type}>
                     <Link
                       to={item.route}
-                      className="flex items-center gap-3 py-2.5 transition-colors hover:bg-muted/40"
+                      className="flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-muted/50"
                     >
-                      <div
-                        className={
-                          "flex size-9 shrink-0 items-center justify-center rounded-lg " +
-                          (item.severity === "alert"
-                            ? "bg-destructive/10 text-destructive"
-                            : item.severity === "watch"
-                              ? "bg-warning/15 text-warning-strong"
-                              : "bg-secondary text-secondary-foreground")
-                        }
-                      >
-                        <Icon className="size-4" />
-                      </div>
-                      <span className="min-w-0 flex-1 truncate text-sm">{item.label}</span>
+                      <Icon
+                        className={cn(
+                          "size-4 shrink-0",
+                          item.severity === "info"
+                            ? "text-muted-foreground"
+                            : "text-warning-strong",
+                        )}
+                      />
+                      <span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">
+                        {item.label}
+                      </span>
+                      {item.type === "review" && (
+                        <span className="text-xs font-medium text-primary">
+                          {t("needsReview.globalCta")}
+                        </span>
+                      )}
                       <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
                     </Link>
                   </li>
@@ -338,31 +318,8 @@ export function Dashboard() {
         </Card>
       )}
 
-      {widgets.has("review") && reviewCount > 0 && (
-        <Card className="mt-6 border-warning/40">
-          <CardContent className="flex items-center gap-4 p-4">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-warning/10">
-              <ClipboardCheck className="size-4 text-warning-strong" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">{t("needsReview.globalTitle")}</p>
-              <p className="text-xs text-muted-foreground">
-                {reviewCount === 1
-                  ? t("needsReview.globalOne")
-                  : t("needsReview.globalMany", { count: String(reviewCount) })}
-              </p>
-            </div>
-            <Link to="/labs">
-              <Button variant="outline" size="sm">
-                {t("needsReview.globalCta")}
-              </Button>
-            </Link>
-          </CardContent>
-        </Card>
-      )}
-
       {widgets.has("changes") && hasComparable && (
-        <div className="mt-6">
+        <div className="mt-4">
           <NotableChanges
             changes={latestChanges!.changes}
             title={t("insights.dashboardTitle")}
@@ -375,7 +332,7 @@ export function Dashboard() {
       )}
 
       {widgets.has("activity") && (
-        <Card className="mt-6">
+        <Card className="mt-4">
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle>{t("dashboard.recentActivityTitle")}</CardTitle>
             <Link to="/timeline" className="text-xs font-medium text-primary hover:underline">
@@ -406,31 +363,42 @@ export function Dashboard() {
             ) : (
               <ul className="divide-y">
                 {recent.map((e) => (
-                  <li key={`${e.kind}-${e.id}`} className="flex items-center gap-3 py-2.5">
-                    <span className="w-20 shrink-0 text-xs text-muted-foreground">
-                      {formatDate(e.date)}
-                    </span>
-                    <Badge
-                      variant={
-                        e.kind === "lab_panel"
-                          ? "default"
-                          : e.kind === "medication"
-                            ? "success"
-                            : e.kind === "diagnosis"
-                              ? "warning"
-                              : "secondary"
-                      }
+                  <li key={`${e.kind}-${e.id}`}>
+                    <Link
+                      to={recordRoute(e.kind, e.id)}
+                      className="flex items-center gap-3 py-2.5 transition-colors hover:bg-muted/40"
                     >
-                      {e.kind === "lab_panel"
-                        ? t("timeline.eventKinds.labs")
-                        : t(`timeline.eventKinds.${e.kind}`)}
-                    </Badge>
-                    <span className="min-w-0 flex-1 truncate text-sm">{e.title}</span>
-                    {e.subtitle && (
-                      <span className="hidden truncate text-xs text-muted-foreground sm:block">
-                        {e.subtitle}
+                      <span className="w-24 shrink-0 text-xs tabular-nums text-muted-foreground">
+                        {formatDate(e.date)}
                       </span>
-                    )}
+                      <Badge
+                        variant={
+                          e.kind === "lab_panel"
+                            ? "default"
+                            : e.kind === "medication"
+                              ? "success"
+                              : e.kind === "diagnosis"
+                                ? "warning"
+                                : "secondary"
+                        }
+                      >
+                        {e.kind === "lab_panel"
+                          ? t("timeline.eventKinds.labs")
+                          : t(`timeline.eventKinds.${e.kind}`)}
+                      </Badge>
+                      <span className="min-w-0 flex-1 truncate text-sm">
+                        {e.title ||
+                          (e.kind === "lab_panel"
+                            ? t("nav.labResults")
+                            : t(`timeline.eventKinds.${e.kind}`))}
+                      </span>
+                      {e.subtitle && (
+                        <span className="hidden truncate text-xs text-muted-foreground sm:block">
+                          {e.subtitle}
+                        </span>
+                      )}
+                      <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                    </Link>
                   </li>
                 ))}
               </ul>
@@ -438,6 +406,7 @@ export function Dashboard() {
           </CardContent>
         </Card>
       )}
+      {!isEmpty && setup}
     </>
   );
 }

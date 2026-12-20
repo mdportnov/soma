@@ -279,10 +279,10 @@ export function Shell() {
   return (
     <div className="flex h-screen overflow-hidden">
       <aside className="flex w-14 shrink-0 flex-col border-r bg-card md:w-52">
-        <div className="flex h-14 items-center gap-2.5 border-b px-3 md:px-4">
+        <div className="flex shrink-0 flex-col items-center gap-2 border-b py-3 md:h-14 md:flex-row md:gap-2.5 md:px-3 lg:px-4">
           <img src={logo} alt="Soma" className="size-7 shrink-0" />
           <span className="hidden text-sm font-semibold tracking-tight md:block">Soma</span>
-          <div className="ml-auto hidden items-center gap-0.5 md:flex">
+          <div className="flex flex-col items-center gap-0.5 md:ml-auto md:flex-row">
             <Button
               variant="ghost"
               size="iconSm"
@@ -296,7 +296,7 @@ export function Shell() {
             <NotificationBell />
           </div>
         </div>
-        <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2">
+        <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto p-2 [@media(max-height:740px)]:gap-0 [@media(min-height:681px)_and_(max-height:740px)]:[&>a]:py-1.5 [@media(max-height:680px)]:[&>a]:py-1 [@media(max-height:740px)]:[&>span]:mt-1">
           {navItems.map((item) => {
             if (item.kind === "label") {
               return (
@@ -315,6 +315,7 @@ export function Shell() {
                 key={item.to}
                 to={item.to}
                 end={item.end}
+                aria-label={label}
                 title={needsSetup ? `${label} — ${t("nav.aiNeedsSetup")}` : label}
                 className={({ isActive }) =>
                   cn(
@@ -333,7 +334,7 @@ export function Shell() {
                 </span>
                 <span className="hidden md:block">{label}</span>
                 {needsSetup && (
-                  <span className="ml-auto hidden rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-warning-strong md:inline-block">
+                  <span className="ml-auto hidden rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-warning-strong lg:inline-block">
                     {t("nav.aiNeedsSetup")}
                   </span>
                 )}
@@ -407,12 +408,12 @@ export function Shell() {
           ref={pageRef}
           data-motion={pageMotion}
           className={cn(
-            "page-enter mx-auto flex w-full min-w-0 max-w-6xl flex-col p-6 md:p-8",
+            "page-enter mx-auto flex w-full min-w-0 max-w-6xl flex-col p-5 lg:p-6 xl:p-8",
             // The chat page owns the viewport: it fills the main area exactly so
             // its composer sits at the bottom edge and only the transcript
             // scrolls. Bottom padding is trimmed so the input is not left
             // floating above a band of dead space.
-            fillsViewport && "h-full pb-3 md:pb-4",
+            fillsViewport && "h-full pb-3 lg:pb-4 xl:pb-4",
           )}
         >
           <RouteErrorBoundary

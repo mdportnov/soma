@@ -31,6 +31,8 @@
      colors *text* uses these darker variants instead. */
   --success-strong: oklch(0.52 0.12 155);
   --warning-strong: oklch(0.55 0.13 75);
+  --med-drug: #3568aa;
+  --med-supplement: #14796e;
   --radius: 0.625rem;
   --motion-quick: 120ms;
   --motion-base: 180ms;
@@ -438,4 +440,38 @@
   background: var(--primary);
   color: var(--primary-foreground);
   border: none;
+}
+
+.medication-card.course-supplement {
+  --course: var(--med-supplement);
+}
+
+.medication-card.course-drug {
+  --course: var(--med-drug);
+}
+
+.medication-card:is(.course-supplement, .course-drug) {
+  --wash: 12%;
+  background-image: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--course) var(--wash), transparent),
+    transparent 76%
+  );
+  border-color: color-mix(in srgb, var(--course) 18%, var(--border));
+}
+
+.dark .medication-card:is(.course-supplement, .course-drug) {
+  --wash: 28%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .keychain-wait {
+    animation: keychain-appear 90ms ease-out 110ms backwards;
+  }
+
+  @keyframes keychain-appear {
+    from {
+      opacity: 0;
+    }
+  }
 }

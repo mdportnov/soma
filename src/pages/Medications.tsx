@@ -43,13 +43,15 @@ import { Badge } from "@/components/ui/badge";
 import { Combobox } from "@/components/ui/combobox";
 import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { DurationTimeline, type DurationItem } from "@/components/charts/DurationTimeline";
-import { formatDate, formatValue, todayISO } from "@/lib/utils";
+import { cn, formatDate, formatValue, todayISO } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 
-/** Bar fill per medication type — distinct, both legible under white text. */
+const COURSE_ACTION =
+  "size-8 border-transparent bg-transparent text-muted-foreground hover:bg-foreground/5 hover:text-foreground";
+
 const MED_TYPE_COLOR: Record<Medication["type"], string> = {
-  drug: "#0ea5e9",
-  supplement: "#0d9488",
+  drug: "var(--med-drug)",
+  supplement: "var(--med-supplement)",
 };
 
 export function Medications() {
@@ -72,14 +74,26 @@ export function Medications() {
   const active = meds.filter((m) => !m.endDate);
   const past = meds.filter((m) => m.endDate);
 
-  const timelineItems: DurationItem[] = meds.map((m) => {
-    const dose = [
+  const frequencyLabels = new Map([
+    ["daily", t("frequency.daily")],
+    ["2x_daily", t("frequency.twiceDaily")],
+    ["3x_daily", t("frequency.thriceDaily")],
+    ["weekly", t("frequency.weekly")],
+    ["as_needed", t("frequency.asNeeded")],
+    ["custom", t("frequency.custom")],
+  ]);
+  const dosage = (m: Medication) => {
+    const frequency = m.schedule?.frequency;
+    return [
       m.doseAmount != null ? `${formatValue(m.doseAmount)} ${m.doseUnit ?? ""}`.trim() : null,
-      m.schedule?.frequency?.replaceAll("_", " "),
-      m.schedule?.notes,
+      frequency ? (frequencyLabels.get(frequency) ?? frequency.replaceAll("_", " ")) : null,
     ]
       .filter(Boolean)
       .join(" · ");
+  };
+
+  const timelineItems: DurationItem[] = meds.map((m) => {
+    const dose = [dosage(m), m.schedule?.notes].filter(Boolean).join(" · ");
     return {
       id: m.id,
       label: m.name,
@@ -155,47 +169,60 @@ export function Medications() {
                 <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   {section.label}
                 </h2>
-                <div className="grid auto-rows-fr gap-2 sm:grid-cols-2">
+                <div className="grid gap-3 sm:grid-cols-2">
                   {section.items.map((m) => {
-                    const dose = [
-                      m.doseAmount != null
-                        ? `${formatValue(m.doseAmount)} ${m.doseUnit ?? ""}`.trim()
-                        : null,
-                      m.schedule?.frequency?.replaceAll("_", " "),
-                      m.schedule?.notes,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ");
+                    const dose = dosage(m);
+                    const notes = [m.schedule?.notes, m.purpose].filter(Boolean).join(" · ");
+                    const drug = m.type === "drug";
                     return (
                       <StatusCard
                         key={m.id}
+                        compactFooter
+                        className={cn(
+                          "medication-card",
+                          !m.endDate && (drug ? "course-drug" : "course-supplement"),
+                        )}
                         to={`/medications/${m.id}`}
                         title={m.name}
                         status={
-                          <Badge variant={m.type === "drug" ? "default" : "success"}>
+                          <Badge
+                            variant="secondary"
+                            className={cn(
+                              !m.endDate &&
+                                (drug
+                                  ? "bg-blue-600/10 text-blue-800 dark:text-blue-200"
+                                  : "bg-teal-600/10 text-teal-800 dark:text-teal-200"),
+                            )}
+                          >
                             {t(`types.${m.type}`)}
                           </Badge>
                         }
                         value={
-                          dose ? (
-                            <p className="truncate text-sm font-medium selectable">{dose}</p>
-                          ) : (
-                            <p className="text-sm text-muted-foreground">
-                              {t("recordCard.noDose")}
-                            </p>
-                          )
+                          <div className="selectable [overflow-wrap:anywhere]">
+                            {dose && <p className="text-sm tabular-nums">{dose}</p>}
+                            {notes && (
+                              <p
+                                className={cn(
+                                  "text-xs leading-5 text-muted-foreground",
+                                  dose && "mt-1",
+                                )}
+                              >
+                                {notes}
+                              </p>
+                            )}
+                            {!dose && !notes && (
+                              <p className="text-sm text-muted-foreground">
+                                {t("recordCard.noDose")}
+                              </p>
+                            )}
+                          </div>
                         }
-                        meta={
-                          <>
-                            {formatDate(m.startDate)} →{" "}
-                            {m.endDate ? formatDate(m.endDate) : t("timeline.now")}
-                            {m.purpose && <span> · {m.purpose}</span>}
-                          </>
-                        }
+                        meta={`${formatDate(m.startDate)} → ${m.endDate ? formatDate(m.endDate) : t("timeline.now")}`}
                         muted={!!m.endDate}
                         actions={
                           <>
                             <IconAction
+                              className={COURSE_ACTION}
                               label={t("common.edit")}
                               icon={<Pencil />}
                               onClick={() => {
@@ -205,6 +232,7 @@ export function Medications() {
                             />
                             {!m.endDate ? (
                               <IconAction
+                                className={COURSE_ACTION}
                                 label={t("medications.actions.stopToday")}
                                 icon={<CircleStop />}
                                 onClick={async () => {
@@ -225,6 +253,7 @@ export function Medications() {
                               />
                             ) : (
                               <IconAction
+                                className={COURSE_ACTION}
                                 label={t("medications.actions.resume")}
                                 icon={<RotateCcw />}
                                 onClick={async () => {
@@ -235,6 +264,7 @@ export function Medications() {
                               />
                             )}
                             <IconAction
+                              className="size-8 border-transparent bg-transparent text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                               label={t("common.delete")}
                               icon={<Trash2 />}
                               destructive

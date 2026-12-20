@@ -21,7 +21,7 @@ export function PageHeader({
   nav?: PageNav;
 }) {
   return (
-    <div className="mb-6">
+    <div className="mb-5">
       {nav ? (
         <NavHeader nav={nav} title={title} description={description} actions={actions} />
       ) : (
@@ -94,15 +94,17 @@ function HeaderRow({
   back?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="flex min-w-0 items-start gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+      <div className="flex min-w-0 flex-[1_1_15rem] items-start gap-2 [overflow-wrap:anywhere]">
         {back}
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-          {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+          <h1 className="text-xl font-semibold leading-7 tracking-tight">{title}</h1>
+          {description && (
+            <p className="mt-1 text-[13px] leading-5 text-muted-foreground">{description}</p>
+          )}
         </div>
       </div>
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
+      {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }

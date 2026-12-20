@@ -1,9 +1,9 @@
 import { Link } from "react-router-dom";
-import { Check, FileUp, Pill, Rocket, Sparkles, type LucideIcon } from "lucide-react";
+import { Check, FileUp, Pill, Sparkles, type LucideIcon } from "lucide-react";
 import { useDismissed } from "@/hooks/useDismissed";
 import { loadInterests } from "@/lib/interests";
 import { useI18n } from "@/lib/i18n";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { settingsPath } from "@/lib/settings-navigation";
@@ -65,12 +65,10 @@ export function GettingStarted({
   if (dismissed || steps.length === 0 || steps.every((s) => s.done)) return null;
 
   return (
-    <Card className="mb-6 border-primary/30">
+    <Card className="mb-4 mt-4 first:mt-0">
       <CardHeader className="flex-row items-start justify-between gap-3">
         <div className="min-w-0">
-          <CardTitle className="flex items-center gap-2">
-            <Rocket className="size-4 text-primary" /> {t("gettingStarted.title")}
-          </CardTitle>
+          <CardTitle className="flex items-center gap-2">{t("gettingStarted.title")}</CardTitle>
           <p className="mt-1 text-xs text-muted-foreground">{t("gettingStarted.description")}</p>
         </div>
         <Button variant="ghost" size="sm" onClick={dismiss}>
@@ -100,10 +98,8 @@ export function GettingStarted({
                 {s.label}
               </span>
               {!s.done && (
-                <Link to={s.to}>
-                  <Button size="sm" variant="outline">
-                    {t("gettingStarted.cta")}
-                  </Button>
+                <Link to={s.to} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                  {t("gettingStarted.cta")}
                 </Link>
               )}
             </li>

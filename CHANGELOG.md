@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Drafted changes in the AI chat can be edited before saving: change any field
+  in place and the draft is checked again. Cards show values with units, colour
+  add/change/remove and fold into a one-line receipt once saved.
+- Illness and medication pages have Edit and Delete; Escape on a detail page
+  goes back one level.
+- A new Soma mark: the S on a living-cell glow with a three-cell nucleus, used
+  for the app icon and as the animated Soma AI mark.
+
 - Customize the dashboard: drag cards by their name, switch each between half
   and full width, hide cards and quick-action tiles, and reset in one click. New
   cards show what is going on now (ongoing illness with "Recovered", current
@@ -66,6 +74,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Soma AI chat no longer jumps when switching or starting chats: the
+  transcript cross-fades, the chat list and panel animate, and the composer,
+  messages and thinking indicator are redesigned.
+
 - Dialogs no longer blur the background, focus the first text field on open and
   resize smoothly with their content; button groups became a sliding segmented
   control.
@@ -87,6 +99,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file is attached.
 
 ### Fixed
+
+- The AI health overview crashed with "e.trim is not a function": queries that
+  joined tables with same-named columns lost a value and shifted the rest.
+- The assistant gives a partial answer instead of "AI tool-call limit
+  exceeded", and "7 January" without a year means the most recent one, not next
+  year's.
 
 - The dashboard surfaces out-of-range results even on the first draw. Panels
   containing only findings no longer enter the review queue. Search opens the

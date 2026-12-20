@@ -16,7 +16,10 @@ import { getProfile, updateProfile } from "@/db/repos";
 import { loadInterests, saveInterests, SECTION_GROUPS, type SectionGroup } from "@/lib/interests";
 import {
   DASHBOARD_WIDGETS,
+  loadDashboardOrder,
+  normalizeOrder,
   loadDashboardWidgets,
+  saveDashboardOrder,
   saveDashboardWidgets,
   type DashboardWidget,
 } from "@/lib/dashboard-prefs";
@@ -26,6 +29,7 @@ import {
   clearDismissedNotifications,
 } from "@/lib/notifications";
 import { clearDismissedHints } from "@/lib/hints";
+import { loadInterfacePrefs, sanitizeInterfacePrefs, saveInterfacePrefs } from "@/lib/ui-prefs";
 
 /** Marks that this device has run its one-time hydrate from the DB. */
 const HYDRATED_KEY = "soma.personalization.hydrated";
@@ -38,6 +42,8 @@ export function collectPersonalization(): UiPrefs {
   return {
     sectionsHidden: SECTION_GROUPS.filter((g) => !enabledSections.has(g)),
     dashboardHidden: DASHBOARD_WIDGETS.filter((w) => !enabledWidgets.has(w)),
+    dashboardOrder: loadDashboardOrder(),
+    interface: loadInterfacePrefs(),
     notifications,
   };
 }
@@ -54,6 +60,8 @@ export function applyPersonalization(prefs: UiPrefs): void {
       new Set(DASHBOARD_WIDGETS.filter((w) => !hidden.has(w)) as DashboardWidget[]),
     );
   }
+  if (prefs.dashboardOrder) saveDashboardOrder(normalizeOrder(prefs.dashboardOrder));
+  if (prefs.interface) saveInterfacePrefs(sanitizeInterfacePrefs(prefs.interface));
   if (prefs.notifications) {
     const cur = loadNotificationPrefs();
     saveNotificationPrefs({ ...cur, ...prefs.notifications });
@@ -69,6 +77,8 @@ export function applyPersonalization(prefs: UiPrefs): void {
 export async function resetPersonalization(profileId: number): Promise<void> {
   saveInterests(new Set(SECTION_GROUPS as readonly SectionGroup[]));
   saveDashboardWidgets(new Set(DASHBOARD_WIDGETS as readonly DashboardWidget[]));
+  saveDashboardOrder(null);
+  saveInterfacePrefs(null);
   saveNotificationPrefs({ medication: true, retest: true, retestUpcoming: true, vaccines: true });
   clearDismissedNotifications();
   clearDismissedHints();

@@ -615,6 +615,30 @@ export const en = {
       description:
         "Choose which cards appear on your home screen. Hidden cards stay reachable from the sidebar — this only changes the dashboard.",
       widgets: {
+        quick: {
+          label: "Quick actions",
+          desc: "Log weight, pressure, a symptom, an illness or a medication in one click.",
+        },
+        now: {
+          label: "Right now",
+          desc: "Ongoing illnesses and the medications you take.",
+        },
+        vitals: {
+          label: "Weight and pressure",
+          desc: "Latest weight with its 30-day change, latest blood pressure.",
+        },
+        illnessYear: {
+          label: "Illness this year",
+          desc: "How many times and days you were ill, against last year.",
+        },
+        lifestyle: {
+          label: "Last 7 days",
+          desc: "Average sleep, energy, training and steps.",
+        },
+        retests: {
+          label: "Re-tests due",
+          desc: "Lab re-tests due in the next two months or overdue.",
+        },
         safetyBanner: {
           label: "Critical allergy banner",
           desc: "The red strip warning of severe or life-threatening allergies.",
@@ -662,6 +686,11 @@ export const en = {
       },
     },
     appearance: {
+      weekStart: "Week starts on",
+      weekAuto: "By language",
+      monday: "Monday",
+      sunday: "Sunday",
+      startPage: "Open the app on",
       title: "Appearance",
       description: "Language and theme.",
       language: "Language",
@@ -2173,7 +2202,113 @@ export const en = {
   },
 
   // Dashboard page
+  quickEntry: {
+    saveWeight: "Log weight {{value}}",
+    saveBp: "Log blood pressure {{value}}",
+    savedWeight: "Weight {{value}} saved",
+    savedBp: "Blood pressure {{value}} saved",
+    hint: "Enter to save for today",
+  },
+  aiConnect: {
+    title: "Connect AI in one step",
+    lead: "Pick a provider, create a key on its site and paste it here. Soma checks the key, picks the recommended model and turns AI on.",
+    step1: "1. Provider",
+    step2: "2. API key from {{name}}",
+    recommended: "Recommended",
+    getKey: "Get a key from {{name}}",
+    keyPlaceholder: "Paste the key",
+    connect: "Connect",
+    checking: "Checking the key…",
+    connected: "Connected",
+    failed: "The key didn't work: {{message}}",
+    privacy:
+      "The key is kept in the macOS Keychain. Your data goes to the provider only when you run an AI action.",
+    advanced: "Other models, Ollama and LM Studio — in Settings",
+    canTitle: "With AI, Soma can",
+    can: {
+      import: "Read lab reports, discharge notes and prescriptions from a PDF or a photo",
+      ask: "Answer questions about your record: trends, what changed, what to ask a doctor",
+      write: "Add and correct records from a plain sentence — you confirm every change",
+    },
+    taglines: {
+      gemini: "Free tier, reads PDFs directly",
+      anthropic: "Most accurate on messy scans",
+      openai: "GPT models",
+      openrouter: "One key for many models",
+      deepseek: "Cheapest; photos only, no PDFs",
+    },
+  },
+
   dashboard: {
+    quick: {
+      weight: "Weight",
+      weightHint: "Log today's",
+      bp: "Pressure",
+      bpHint: "Log a reading",
+      symptom: "Symptom",
+      symptomHint: "How you feel",
+      illness: "Got ill",
+      illnessHint: "Start a bout",
+      medication: "Medication",
+      medicationHint: "Add a course",
+      import: "Import",
+      importHint: "PDF or photo",
+    },
+    activity: {
+      today: "Today",
+      yesterday: "Yesterday",
+      all: "All",
+      more: "Show more ({{n}})",
+    },
+    widgets: {
+      now: {
+        recovered: "Recovered",
+        meds: {
+          one: "{{n}} medication",
+          few: "{{n}} medications",
+          many: "{{n}} medications",
+        },
+        title: "Right now",
+      },
+      vitals: {
+        title: "Weight and pressure",
+        delta30: "{{delta}} in 30 days",
+        weekAvg: "week avg {{value}}",
+      },
+      illnessYear: {
+        title: "Illness in {{year}}",
+        previous: "{{year}}: {{times}} times, {{days}}",
+      },
+      lifestyle: {
+        title: "Last 7 days",
+        sleep: "Sleep",
+        energy: "Energy",
+        training: "Training",
+        steps: "Steps",
+        hours: "{{n}} h",
+        minutes: "{{n}} min",
+        basis: "Based on {{n}} logged days",
+      },
+      retests: {
+        title: "Re-tests due",
+        overdue: "Overdue",
+      },
+    },
+    edit: {
+      drag: "Drag to move",
+      widen: "Full width",
+      narrow: "Half width",
+      quickHint: "Click a tile to show or hide it. Letters on tiles work as shortcuts anywhere.",
+      customize: "Customize",
+      done: "Done",
+      reset: "Reset",
+      hint: "Drag cards by their name or use the arrows, switch width, hide what you don’t need. Hidden cards wait below.",
+      hidden: "Hidden cards",
+      moveUp: "Move up",
+      moveDown: "Move down",
+      hide: "Hide",
+      noData: "Shows up once there is data for it",
+    },
     noRecordsTitle: "No records yet",
     recentActivityTitle: "Recent activity",
     fullTimeline: "Full timeline",
@@ -2182,7 +2317,7 @@ export const en = {
     empty: {
       title: "Your dashboard is hidden",
       description: "You've turned off every dashboard card. Turn some back on to fill this screen.",
-      cta: "Choose cards",
+      cta: "Customize",
     },
     stats: {
       labPanels: "Lab panels",
@@ -2259,6 +2394,26 @@ export const en = {
   },
 
   // Full-text search + command palette
+  shortcuts: {
+    title: "Keyboard shortcuts",
+    groups: {
+      log: "Log in one key",
+      navigate: "Navigate",
+      forms: "In a form",
+    },
+    weight: "Weight",
+    bp: "Blood pressure",
+    symptom: "Symptom",
+    illness: "Illness",
+    medication: "Medication",
+    search: "Search and commands",
+    back: "Back",
+    forward: "Forward",
+    help: "This list",
+    submit: "Save",
+    close: "Close",
+    note: "Single-key shortcuts work anywhere except while typing. In ⌘K you can also type a reading straight away: “weight 77.4” or “125/82 64”.",
+  },
   search: {
     title: "Search",
     open: "Search",
@@ -2275,12 +2430,22 @@ export const en = {
       many: "{{count}} matches",
     },
     groups: {
+      entry: "Log",
+      settings: "Settings",
       commands: "Go to",
       recent: "Recent",
       nav: "Section",
       action: "Action",
     },
     commands: {
+      shortcuts: "Keyboard shortcuts",
+      entry: {
+        weight: "Log weight",
+        bp: "Log blood pressure",
+        symptom: "Log a symptom",
+        illness: "I got ill",
+        medication: "Add a medication",
+      },
       newLabPanel: "New lab panel",
       importLabs: "Import lab results",
       compareLabs: "Compare lab panels",
@@ -2592,6 +2757,17 @@ export const en = {
   },
 
   symptoms: {
+    categories: {
+      general: "General",
+      respiratory: "Nose, throat and chest",
+      head: "Head, eyes and nerves",
+      digestive: "Stomach and digestion",
+      pain: "Pain and muscles",
+      mind: "Sleep and mood",
+      heart: "Heart",
+      skin: "Skin and hair",
+      urinary: "Urinary and cycle",
+    },
     thresholdLabel: "Showing severity ≥ {{n}}",
     showAll: "Show all",
     logSymptom: "Log symptom",

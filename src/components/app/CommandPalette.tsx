@@ -1,7 +1,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { CornerDownLeft, Search } from "lucide-react";
+import { Check, CornerDownLeft, Search } from "lucide-react";
 import { useApp } from "@/app/AppContext";
 import { useI18n } from "@/lib/i18n";
 import { pluralForm } from "@/lib/plural";
@@ -9,6 +9,9 @@ import { cn, formatDate } from "@/lib/utils";
 import { INTERESTS_EVENT, loadInterests } from "@/lib/interests";
 import { buildCommands, commandMatches, type Command } from "@/lib/search-commands";
 import { Badge } from "@/components/ui/badge";
+import { useQuickEntry } from "@/components/app/QuickEntry";
+import { getProfile } from "@/db/repos";
+import { parseQuickEntry, type ParsedEntry } from "@/lib/quick-entry";
 import {
   ensureSearchIndex,
   rebuildSearchIndex,
@@ -26,6 +29,7 @@ const MAX_COMMANDS = 6;
 const RECENT_COUNT = 7;
 
 type Item =
+  | { kind: "parsed"; id: string; label: string; entry: ParsedEntry }
   | { kind: "command"; id: string; label: string; command: Command }
   | { kind: "record"; id: string; result: SearchResult };
 
@@ -82,8 +86,21 @@ function MarkedText({ text, query }: { text: string; query: string }) {
   );
 }
 
-export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function CommandPalette({
+  open,
+  onClose,
+  onShowShortcuts,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onShowShortcuts: () => void;
+}) {
+  const quickEntry = useQuickEntry();
+  const [imperial, setImperial] = React.useState(false);
   const { profileId } = useApp();
+  React.useEffect(() => {
+    if (open) void getProfile(profileId).then((p) => setImperial(p?.unitSystem === "imperial"));
+  }, [open, profileId]);
   const { t, lang } = useI18n();
   const navigate = useNavigate();
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -188,8 +205,20 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const { sections, flat } = React.useMemo(() => {
     const out: Section[] = [];
 
+    const parsed = parseQuickEntry(trimmed, imperial);
+    if (parsed) {
+      out.push({
+        key: "parsed",
+        label: t("search.groups.entry"),
+        items: [
+          { kind: "parsed", id: "parsed", label: quickEntry.describe(parsed), entry: parsed },
+        ],
+      });
+    }
+
     const matched = commands
-      .filter((c) => commandMatches(t(c.labelKey), trimmed))
+      .filter((c) => (trimmed ? true : c.kind !== "settings"))
+      .filter((c) => commandMatches(t(c.labelKey), trimmed, c.keywords))
       .slice(0, trimmed ? MAX_COMMANDS : commands.length);
     if (matched.length > 0) {
       out.push({
@@ -237,14 +266,17 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     }
 
     return { sections: out, flat: out.flatMap((s) => s.items) };
-  }, [commands, results, recent, trimmed, t]);
+  }, [commands, results, recent, trimmed, t, imperial, quickEntry]);
 
   const go = React.useCallback(
     (item: Item) => {
-      navigate(item.kind === "command" ? item.command.to : item.result.route);
       onClose();
+      if (item.kind === "parsed") void quickEntry.save(item.entry);
+      else if (item.kind === "command" && item.command.entry) quickEntry.open(item.command.entry);
+      else if (item.kind === "command" && item.command.shortcuts) onShowShortcuts();
+      else navigate(item.kind === "command" ? item.command.to : item.result.route);
     },
-    [navigate, onClose],
+    [navigate, onClose, quickEntry, onShowShortcuts],
   );
 
   /** Index of the first item of the section that owns `index`. */
@@ -323,7 +355,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     <div className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-[25vh]">
       <div
         className={cn(
-          "absolute inset-0 bg-black/40 backdrop-blur-sm",
+          "absolute inset-0 bg-black/50",
           closing ? "animate-overlay-out" : "animate-overlay-in",
         )}
         onClick={onClose}
@@ -400,7 +432,19 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                         isActive ? "bg-muted" : "hover:bg-muted",
                       )}
                     >
-                      {item.kind === "command" ? (
+                      {item.kind === "parsed" ? (
+                        <>
+                          <span className="grid size-5 shrink-0 place-items-center rounded bg-primary/15 text-primary">
+                            <Check className="size-3.5" />
+                          </span>
+                          <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                            {item.label}
+                          </span>
+                          <span className="shrink-0 text-[10px] text-muted-foreground/70">
+                            {t("quickEntry.hint")}
+                          </span>
+                        </>
+                      ) : item.kind === "command" ? (
                         <>
                           <item.command.icon className="size-4 shrink-0 text-muted-foreground" />
                           <span className="min-w-0 flex-1 truncate text-sm">

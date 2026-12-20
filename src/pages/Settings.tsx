@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Segmented } from "@/components/ui/segmented";
 import {
   CheckCircle2,
   Download,
@@ -26,7 +27,16 @@ import { useQuery } from "@/hooks/useQuery";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { getProfile, updateProfile } from "@/db/repos";
-import { loadInterests, saveInterests, SECTION_GROUPS, type SectionGroup } from "@/lib/interests";
+import {
+  isRouteEnabled,
+  loadInterests,
+  saveInterests,
+  SECTION_GROUPS,
+  type SectionGroup,
+} from "@/lib/interests";
+import { NAV } from "@/app/nav-items";
+import { updateInterfacePrefs } from "@/lib/ui-prefs";
+import { useInterfacePrefs } from "@/hooks/useInterfacePrefs";
 import {
   DASHBOARD_WIDGETS,
   loadDashboardWidgets,
@@ -137,19 +147,12 @@ export function Settings() {
   return (
     <>
       <PageHeader title={t("settings.title")} description={t("settings.description")} />
-      <div className="mb-4 flex w-fit flex-wrap rounded-lg border p-0.5">
-        {SETTINGS_TABS.map((tb) => (
-          <Button
-            key={tb}
-            variant={tab === tb ? "secondary" : "ghost"}
-            size="sm"
-            className="h-7 px-3"
-            onClick={() => setTab(tb)}
-          >
-            {t(`settings.tabs.${tb}`)}
-          </Button>
-        ))}
-      </div>
+      <Segmented
+        className="mb-4 flex-wrap"
+        value={tab}
+        onChange={setTab}
+        options={SETTINGS_TABS.map((tb) => ({ value: tb, label: t(`settings.tabs.${tb}`) }))}
+      />
       <div className="space-y-4">
         {tab === "general" && (
           <>
@@ -345,13 +348,17 @@ function UpdatesCard() {
 function AppearanceCard() {
   const { lang, setLang, t } = useI18n();
   const [theme, setTheme] = React.useState<ThemePreference>(() => loadThemePreference());
+  const ui = useInterfacePrefs();
+  const enabledSections = React.useMemo(() => loadInterests(), []);
+  const startOptions = NAV.filter(
+    (item): item is Extract<typeof item, { kind: "link" }> =>
+      item.kind === "link" && isRouteEnabled(item.to, enabledSections),
+  ).map((item) => ({ value: item.to, label: t(item.labelKey) }));
 
   const changeTheme = (next: ThemePreference) => {
     setTheme(next);
     applyThemePreference(next);
   };
-
-  const segment = (active: boolean): "secondary" | "ghost" => (active ? "secondary" : "ghost");
 
   return (
     <Card>
@@ -364,47 +371,65 @@ function AppearanceCard() {
       </CardHeader>
       <CardContent className="flex flex-wrap gap-6">
         <Field label={t("settings.appearance.language")}>
-          <div className="flex w-fit rounded-lg border p-0.5">
-            {(["en", "ru"] as const).map((l) => (
-              <Button
-                key={l}
-                variant={segment(lang === l)}
-                size="sm"
-                className="h-7 px-3"
-                onClick={() => setLang(l)}
-              >
-                {l === "en" ? "English" : "Русский"}
-              </Button>
-            ))}
-          </div>
+          <Segmented
+            value={lang}
+            onChange={setLang}
+            options={[
+              { value: "en", label: "English" },
+              { value: "ru", label: "Русский" },
+            ]}
+          />
         </Field>
         <Field label={t("settings.appearance.theme")}>
-          <div className="flex w-fit rounded-lg border p-0.5">
-            <Button
-              variant={segment(theme === "light")}
-              size="sm"
-              className="h-7 gap-1.5 px-3"
-              onClick={() => changeTheme("light")}
-            >
-              <Sun className="size-3.5" /> {t("settings.appearance.light")}
-            </Button>
-            <Button
-              variant={segment(theme === "dark")}
-              size="sm"
-              className="h-7 gap-1.5 px-3"
-              onClick={() => changeTheme("dark")}
-            >
-              <Moon className="size-3.5" /> {t("settings.appearance.dark")}
-            </Button>
-            <Button
-              variant={segment(theme === "system")}
-              size="sm"
-              className="h-7 gap-1.5 px-3"
-              onClick={() => changeTheme("system")}
-            >
-              <MonitorSmartphone className="size-3.5" /> {t("settings.appearance.system")}
-            </Button>
-          </div>
+          <Segmented
+            value={theme}
+            onChange={changeTheme}
+            options={[
+              {
+                value: "light",
+                label: (
+                  <>
+                    <Sun className="size-3.5" /> {t("settings.appearance.light")}
+                  </>
+                ),
+              },
+              {
+                value: "dark",
+                label: (
+                  <>
+                    <Moon className="size-3.5" /> {t("settings.appearance.dark")}
+                  </>
+                ),
+              },
+              {
+                value: "system",
+                label: (
+                  <>
+                    <MonitorSmartphone className="size-3.5" /> {t("settings.appearance.system")}
+                  </>
+                ),
+              },
+            ]}
+          />
+        </Field>
+        <Field label={t("settings.appearance.weekStart")}>
+          <Segmented
+            value={ui.weekStart}
+            onChange={(weekStart) => updateInterfacePrefs({ weekStart })}
+            options={[
+              { value: "auto", label: t("settings.appearance.weekAuto") },
+              { value: "monday", label: t("settings.appearance.monday") },
+              { value: "sunday", label: t("settings.appearance.sunday") },
+            ]}
+          />
+        </Field>
+        <Field label={t("settings.appearance.startPage")}>
+          <SelectMenu
+            value={ui.startPage}
+            onChange={(startPage) => updateInterfacePrefs({ startPage })}
+            options={startOptions}
+            className="w-56"
+          />
         </Field>
       </CardContent>
     </Card>
@@ -453,37 +478,11 @@ function SectionsCard() {
 
 // ── dashboard widgets ─────────────────────────────────────────────────────────
 
-/** Stable order + i18n keys for the dashboard widget toggles. */
-const WIDGET_KEYS: Record<DashboardWidget, { labelKey: string; descKey: string }> = {
-  safetyBanner: {
-    labelKey: "settings.dashboard.widgets.safetyBanner.label",
-    descKey: "settings.dashboard.widgets.safetyBanner.desc",
-  },
-  verdict: {
-    labelKey: "settings.dashboard.widgets.verdict.label",
-    descKey: "settings.dashboard.widgets.verdict.desc",
-  },
-  stats: {
-    labelKey: "settings.dashboard.widgets.stats.label",
-    descKey: "settings.dashboard.widgets.stats.desc",
-  },
-  attention: {
-    labelKey: "settings.dashboard.widgets.attention.label",
-    descKey: "settings.dashboard.widgets.attention.desc",
-  },
-  review: {
-    labelKey: "settings.dashboard.widgets.review.label",
-    descKey: "settings.dashboard.widgets.review.desc",
-  },
-  changes: {
-    labelKey: "settings.dashboard.widgets.changes.label",
-    descKey: "settings.dashboard.widgets.changes.desc",
-  },
-  activity: {
-    labelKey: "settings.dashboard.widgets.activity.label",
-    descKey: "settings.dashboard.widgets.activity.desc",
-  },
-};
+/** i18n keys for a dashboard widget's name and description. */
+const widgetKeys = (w: DashboardWidget) => ({
+  labelKey: `settings.dashboard.widgets.${w}.label`,
+  descKey: `settings.dashboard.widgets.${w}.desc`,
+});
 
 function DashboardCard() {
   const { t } = useI18n();
@@ -528,8 +527,8 @@ function DashboardCard() {
         {DASHBOARD_WIDGETS.map((w) => (
           <ToggleRow
             key={w}
-            label={t(WIDGET_KEYS[w].labelKey)}
-            description={t(WIDGET_KEYS[w].descKey)}
+            label={t(widgetKeys(w).labelKey)}
+            description={t(widgetKeys(w).descKey)}
             checked={enabled.has(w)}
             onChange={() => void toggle(w)}
           />

@@ -45,6 +45,7 @@ import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { DurationTimeline, type DurationItem } from "@/components/charts/DurationTimeline";
 import { cn, formatDate, formatValue, todayISO } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
+import { useDataChanged } from "@/components/app/QuickEntry";
 
 const COURSE_ACTION =
   "size-8 border-transparent bg-transparent text-muted-foreground hover:bg-foreground/5 hover:text-foreground";
@@ -60,6 +61,7 @@ export function Medications() {
   const toast = useToast();
   const { confirmDelete } = useConfirm();
   const { data: meds, loading, reload } = useQuery(() => listMedications(profileId), [profileId]);
+  useDataChanged(() => void reload());
   const { data: allergies } = useQuery(() => listAllergies(profileId), [profileId]);
   const { data: relations } = useQuery(async () => {
     const list = await listMedications(profileId);
@@ -357,7 +359,7 @@ function MedicationRelated({ relations }: { relations?: MedicationRelations }) {
   return <RelatedLinks title={t("related.title")} items={items} className="mt-0 border-t-0 pt-0" />;
 }
 
-function MedicationForm({
+export function MedicationForm({
   open,
   editing,
   allergies,

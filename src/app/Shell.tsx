@@ -26,6 +26,10 @@ import {
 import { isAiConfigured, SETUP_STATE_EVENT } from "@/lib/setup-state";
 import { Button } from "@/components/ui/button";
 import { CommandPalette } from "@/components/app/CommandPalette";
+import { QuickEntryProvider, useQuickEntry } from "@/components/app/QuickEntry";
+import { ShortcutsDialog } from "@/components/app/ShortcutsDialog";
+import { hotkeyKind } from "@/lib/quick-entry";
+import { loadInterfacePrefs } from "@/lib/ui-prefs";
 import { RouteErrorBoundary } from "@/components/app/RouteErrorBoundary";
 import logo from "@/assets/logo.svg";
 import { settingsPath } from "@/lib/settings-navigation";
@@ -93,9 +97,21 @@ function NotificationBell() {
   );
 }
 
+let startPageApplied = false;
+
 export function Shell() {
+  return (
+    <QuickEntryProvider>
+      <ShellFrame />
+    </QuickEntryProvider>
+  );
+}
+
+function ShellFrame() {
   const { t } = useI18n();
+  const quickEntry = useQuickEntry();
   const [searchOpen, setSearchOpen] = React.useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
   const location = useLocation();
   // Bumped by the per-route error boundary's Retry to re-mount the page (and so
   // re-run its queries) without a navigation.
@@ -134,6 +150,50 @@ export function Shell() {
   // usually mounts a tick after the route does, so the container is too short to
   // scroll at restore time. Held until the content is tall enough to honour it.
   const pendingScroll = React.useRef<number | null>(null);
+
+  // Open on the page the user picked, once per launch and only from the
+  // dashboard, so reloads and in-app navigation are never hijacked.
+  React.useEffect(() => {
+    if (startPageApplied) return;
+    startPageApplied = true;
+    const { startPage } = loadInterfacePrefs();
+    if (
+      location.pathname === "/" &&
+      startPage !== "/" &&
+      isRouteEnabled(startPage, loadInterests())
+    )
+      navigate(startPage, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Single keys with no modifier: W/B/S/I/M open a quick-entry form, "/" opens
+  // search and "?" lists every shortcut. Never while typing, while a dialog is
+  // open, or while the palette owns the keyboard.
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      if (searchOpen || isEditableTarget(e.target)) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      if (e.key === "?") {
+        e.preventDefault();
+        setShortcutsOpen(true);
+        return;
+      }
+      if (e.key === "/") {
+        e.preventDefault();
+        setSearchOpen(true);
+        return;
+      }
+      if (e.shiftKey) return;
+      const kind = hotkeyKind(e.key);
+      if (kind) {
+        e.preventDefault();
+        quickEntry.open(kind);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [searchOpen, quickEntry]);
 
   // ⌘K opens search; ⌘[ / ⌘] walk history the way every macOS document app
   // does. Deliberately not ⌘← / ⌘→: those move the caret to the start/end of a
@@ -424,7 +484,12 @@ export function Shell() {
           </RouteErrorBoundary>
         </div>
       </main>
-      <CommandPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <CommandPalette
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onShowShortcuts={() => setShortcutsOpen(true)}
+      />
+      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }

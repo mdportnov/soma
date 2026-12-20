@@ -26,6 +26,8 @@ export type AttentionItem = {
   route: string;
   /** Number of underlying records folded into this row (for the count badge). */
   count: number;
+  /** Set on the row about ongoing bouts of illness, which other cards may already show. */
+  illness?: true;
 };
 
 export type DashboardDigest = {
@@ -128,6 +130,7 @@ export function buildDashboardDigest(input: DigestInput, labels: DigestLabels): 
       ),
       route: "/diagnoses",
       count: ill.length,
+      illness: true,
     });
   }
 

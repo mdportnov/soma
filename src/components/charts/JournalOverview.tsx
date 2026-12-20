@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Segmented } from "@/components/ui/segmented";
 import { HeartPulse, Plus, Scale, Stethoscope, Target } from "lucide-react";
 import {
   CartesianGrid,
@@ -15,10 +16,10 @@ import {
   YAxis,
 } from "recharts";
 import { useQuery } from "@/hooks/useQuery";
+import { useDataChanged } from "@/components/app/QuickEntry";
 import { listBpLog, listSymptomLog, listWeightLog } from "@/db/repos";
 import { Loading } from "@/components/app/Loading";
 import { EmptyState } from "@/components/app/EmptyState";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn, formatDate, formatDateObject, formatValue } from "@/lib/utils";
 import { kgToLb, type UnitSystem } from "@/lib/units";
@@ -96,6 +97,7 @@ export function JournalOverview({
     // rather than escalating a failure to the page error boundary.
     { throwOnError: false },
   );
+  useDataChanged(() => void reload());
   const [range, setRange] = React.useState<RangeKey>("all");
 
   if (loading || !data) return <Loading />;
@@ -283,19 +285,11 @@ export function JournalOverview({
     <div className="space-y-4">
       {quickLog}
       <div className="flex items-center justify-end">
-        <div className="flex rounded-lg border p-0.5">
-          {RANGES.map((r) => (
-            <Button
-              key={r}
-              variant={range === r ? "secondary" : "ghost"}
-              size="sm"
-              className="h-7 px-2.5"
-              onClick={() => setRange(r)}
-            >
-              {t(`journal.overview.ranges.${r}`)}
-            </Button>
-          ))}
-        </div>
+        <Segmented
+          value={range}
+          onChange={setRange}
+          options={RANGES.map((r) => ({ value: r, label: t(`journal.overview.ranges.${r}`) }))}
+        />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -579,7 +573,7 @@ export function JournalOverview({
               <div className="max-h-[460px] overflow-y-auto">
                 {logGroups.map((g) => (
                   <div key={g.date}>
-                    <div className="sticky top-0 z-10 bg-card/95 px-4 py-1.5 text-[11px] font-medium text-muted-foreground backdrop-blur">
+                    <div className="sticky top-0 z-10 bg-card px-4 py-1.5 text-[11px] font-medium text-muted-foreground">
                       {formatDate(g.date)}
                     </div>
                     <ul className="px-2 pb-1">

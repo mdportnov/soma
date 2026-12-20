@@ -22,6 +22,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { INTERESTS_EVENT } from "@/lib/interests";
 import { DASHBOARD_PREFS_EVENT } from "@/lib/dashboard-prefs";
+import { INTERFACE_PREFS_EVENT } from "@/lib/ui-prefs";
 import { NOTIFICATION_PREFS_EVENT } from "@/lib/notifications";
 import { hydratePersonalizationFromDb, syncPersonalizationToDb } from "@/lib/personalization";
 import { KeychainScreen } from "@/components/app/KeychainScreen";
@@ -188,7 +189,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener(INTERESTS_EVENT, sync);
     window.addEventListener(DASHBOARD_PREFS_EVENT, sync);
     window.addEventListener(NOTIFICATION_PREFS_EVENT, sync);
+    window.addEventListener(INTERFACE_PREFS_EVENT, sync);
     return () => {
+      window.removeEventListener(INTERFACE_PREFS_EVENT, sync);
       window.removeEventListener(INTERESTS_EVENT, sync);
       window.removeEventListener(DASHBOARD_PREFS_EVENT, sync);
       window.removeEventListener(NOTIFICATION_PREFS_EVENT, sync);

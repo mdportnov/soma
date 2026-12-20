@@ -1,6 +1,10 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { DayPicker } from "react-day-picker";
+import { enUS, ru } from "react-day-picker/locale";
+import { useI18n } from "@/lib/i18n";
+import { useInterfacePrefs } from "@/hooks/useInterfacePrefs";
+import { weekStartsOn } from "@/lib/ui-prefs";
 import { CalendarDays, X } from "lucide-react";
 import { cn, formatDateObject, uiLocale } from "@/lib/utils";
 
@@ -56,6 +60,8 @@ function DatePopover({
   onSelect: (date: Date) => void;
   onClose: () => void;
 }) {
+  const { lang } = useI18n();
+  const { weekStart } = useInterfacePrefs();
   const [rendered, setRendered] = React.useState(open);
   const [closing, setClosing] = React.useState(false);
   const [pos, setPos] = React.useState<PanelPos | null>(null);
@@ -138,6 +144,8 @@ function DatePopover({
       >
         <DayPicker
           mode="single"
+          locale={lang === "ru" ? ru : enUS}
+          weekStartsOn={weekStartsOn(weekStart, lang)}
           selected={selected}
           defaultMonth={selected ?? defaultMonth}
           captionLayout="dropdown"

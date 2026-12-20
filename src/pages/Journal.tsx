@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Segmented } from "@/components/ui/segmented";
 import { useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
@@ -50,6 +51,13 @@ import { Input } from "@/components/ui/input";
 import { DateInput } from "@/components/ui/date-input";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Badge } from "@/components/ui/badge";
+import { SeverityScale } from "@/components/app/SeverityScale";
+import {
+  POPULAR_SYMPTOMS,
+  SYMPTOMS,
+  SYMPTOM_CATEGORIES,
+  findCatalogSymptom,
+} from "@/content/symptoms";
 import { Combobox } from "@/components/ui/combobox";
 import { Dialog, DialogActions } from "@/components/ui/dialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -66,12 +74,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatDate, formatDateObject, formatValue, todayISO, uiLocale } from "@/lib/utils";
+import { cn, formatDate, formatDateObject, formatValue, todayISO, uiLocale } from "@/lib/utils";
 import { kgToLb, type UnitSystem } from "@/lib/units";
 import { isCrisis, isStage2 } from "@/lib/vitals";
 import { useToast } from "@/components/app/Toast";
 import { useConfirm } from "@/components/app/Confirm";
 import { useI18n } from "@/lib/i18n";
+import { useDataChanged } from "@/components/app/QuickEntry";
 
 type Tab = "overview" | "weight" | "bp" | "symptoms";
 const TABS: Tab[] = ["overview", "weight", "bp", "symptoms"];
@@ -127,19 +136,11 @@ export function Journal() {
         title={t("journal.title")}
         description={t("journal.description")}
         actions={
-          <div className="flex rounded-lg border p-0.5">
-            {TABS.map((tb) => (
-              <Button
-                key={tb}
-                variant={tab === tb ? "secondary" : "ghost"}
-                size="sm"
-                className="h-7 px-2.5"
-                onClick={() => setTab(tb)}
-              >
-                {t(`journal.tabs.${tb}`)}
-              </Button>
-            ))}
-          </div>
+          <Segmented
+            value={tab}
+            onChange={setTab}
+            options={TABS.map((tb) => ({ value: tb, label: t(`journal.tabs.${tb}`) }))}
+          />
         }
       />
 
@@ -209,6 +210,7 @@ function WeightTab({
   // ⌘K lands here as /journal?tab=weight&highlight=<id> — flash that entry.
   const highlight = useHighlight();
   const { data: rows, loading, reload } = useQuery(() => listWeightLog(profileId), [profileId]);
+  useDataChanged(() => void reload());
   const [formOpen, setFormOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<WeightLog | null>(null);
   const [showAll, setShowAll] = React.useState(false);
@@ -490,12 +492,13 @@ function WeightTab({
   );
 }
 
-function WeightForm({
+export function WeightForm({
   open,
   editing,
   profileId,
   unitLabel,
   imperial,
+  prefill,
   onClose,
   onSaved,
 }: {
@@ -504,6 +507,8 @@ function WeightForm({
   profileId: number;
   unitLabel: string;
   imperial: boolean;
+  /** Weight in kg to start a new entry with, e.g. typed into ⌘K. */
+  prefill?: number;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -512,18 +517,19 @@ function WeightForm({
   const toast = useToast();
   const [weight, setWeight] = React.useState("");
   const [notes, setNotes] = React.useState("");
+  const { data: last } = useQuery(
+    async () => (open ? latestBy(await listWeightLog(profileId)) : null),
+    [open, profileId],
+  );
   const [saving, setSaving] = React.useState(false);
 
   React.useEffect(() => {
     if (!open) return;
     setDate(editing?.date ?? todayISO());
-    setWeight(
-      editing?.weightKg != null
-        ? String(Math.round((imperial ? kgToLb(editing.weightKg) : editing.weightKg) * 10) / 10)
-        : "",
-    );
+    const kg = editing?.weightKg ?? prefill;
+    setWeight(kg != null ? String(Math.round((imperial ? kgToLb(kg) : kg) * 10) / 10) : "");
     setNotes(editing?.notes ?? "");
-  }, [open, editing, imperial]);
+  }, [open, editing, imperial, prefill]);
 
   const check = checkWeight(weight, imperial);
   const valid = !!date && check.ok;
@@ -548,10 +554,18 @@ function WeightForm({
         weightKg: check.kg,
         notes: notes.trim() || null,
       };
-      if (editing) await updateWeightEntry(editing.id, data);
-      else await createWeightEntry(data);
-      onSaved();
-      toast.show(t("toasts.saved"));
+      if (editing) {
+        await updateWeightEntry(editing.id, data);
+        onSaved();
+        toast.show(t("toasts.saved"));
+      } else {
+        const id = await createWeightEntry(data);
+        onSaved();
+        toast.showUndo(t("toasts.saved"), async () => {
+          await deleteWeightEntry(id);
+          onSaved();
+        });
+      }
     } finally {
       setSaving(false);
     }
@@ -576,6 +590,11 @@ function WeightForm({
               inputMode="decimal"
               autoComplete="off"
               value={weight}
+              placeholder={
+                last && !editing
+                  ? String(Math.round((imperial ? kgToLb(last.weightKg) : last.weightKg) * 10) / 10)
+                  : undefined
+              }
               aria-invalid={!!weightError}
               onChange={(e) => setWeight(e.target.value)}
             />
@@ -613,6 +632,7 @@ function BpTab({
   // ⌘K lands here as /journal?tab=bp&highlight=<id> — flash that reading.
   const highlight = useHighlight();
   const { data: rows, loading, reload } = useQuery(() => listBpLog(profileId), [profileId]);
+  useDataChanged(() => void reload());
   const [formOpen, setFormOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<BpLog | null>(null);
   const [showAll, setShowAll] = React.useState(false);
@@ -838,16 +858,19 @@ function BpTab({
   );
 }
 
-function BpForm({
+export function BpForm({
   open,
   editing,
   profileId,
+  prefill,
   onClose,
   onSaved,
 }: {
   open: boolean;
   editing: BpLog | null;
   profileId: number;
+  /** A reading to start a new entry with, e.g. typed into ⌘K. */
+  prefill?: { systolic: number; diastolic: number; pulse: number | null };
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -863,21 +886,28 @@ function BpForm({
   const [notes, setNotes] = React.useState("");
   const [sysTouched, setSysTouched] = React.useState(false);
   const [diaTouched, setDiaTouched] = React.useState(false);
+  const { data: lastBp } = useQuery(
+    async () => (open ? latestBy(await listBpLog(profileId)) : null),
+    [open, profileId],
+  );
   const [saving, setSaving] = React.useState(false);
 
   React.useEffect(() => {
     if (!open) return;
     setDate(editing?.date ?? todayISO());
     setTime(editing?.time ?? "");
-    setSystolic(editing?.systolic != null ? String(editing.systolic) : "");
-    setDiastolic(editing?.diastolic != null ? String(editing.diastolic) : "");
-    setHeartRate(editing?.heartRateBpm != null ? String(editing.heartRateBpm) : "");
+    const start = editing
+      ? { systolic: editing.systolic, diastolic: editing.diastolic, pulse: editing.heartRateBpm }
+      : prefill;
+    setSystolic(start ? String(start.systolic) : "");
+    setDiastolic(start ? String(start.diastolic) : "");
+    setHeartRate(start?.pulse != null ? String(start.pulse) : "");
     setPosition(editing?.position ?? "");
     setArm(editing?.armSide ?? "");
     setNotes(editing?.notes ?? "");
     setSysTouched(false);
     setDiaTouched(false);
-  }, [open, editing]);
+  }, [open, editing, prefill]);
 
   const sysNum = Number(systolic);
   const diaNum = Number(diastolic);
@@ -926,10 +956,18 @@ function BpForm({
         armSide: arm || null,
         notes: notes.trim() || null,
       };
-      if (editing) await updateBpEntry(editing.id, data);
-      else await createBpEntry(data);
-      onSaved();
-      toast.show(t("toasts.saved"));
+      if (editing) {
+        await updateBpEntry(editing.id, data);
+        onSaved();
+        toast.show(t("toasts.saved"));
+      } else {
+        const id = await createBpEntry(data);
+        onSaved();
+        toast.showUndo(t("toasts.saved"), async () => {
+          await deleteBpEntry(id);
+          onSaved();
+        });
+      }
     } finally {
       setSaving(false);
     }
@@ -958,6 +996,7 @@ function BpForm({
             <Input
               type="number"
               value={systolic}
+              placeholder={lastBp && !editing ? String(lastBp.systolic) : undefined}
               onChange={(e) => setSystolic(e.target.value)}
               onBlur={() => setSysTouched(true)}
             />
@@ -969,6 +1008,7 @@ function BpForm({
             <Input
               type="number"
               value={diastolic}
+              placeholder={lastBp && !editing ? String(lastBp.diastolic) : undefined}
               onChange={(e) => setDiastolic(e.target.value)}
               onBlur={() => setDiaTouched(true)}
             />
@@ -977,7 +1017,14 @@ function BpForm({
             )}
           </Field>
           <Field label={t("bp.fields.heartRate")}>
-            <Input type="number" value={heartRate} onChange={(e) => setHeartRate(e.target.value)} />
+            <Input
+              type="number"
+              value={heartRate}
+              placeholder={
+                lastBp?.heartRateBpm != null && !editing ? String(lastBp.heartRateBpm) : undefined
+              }
+              onChange={(e) => setHeartRate(e.target.value)}
+            />
           </Field>
         </div>
         {orderInvalid && (
@@ -1056,6 +1103,7 @@ function SymptomsTab({
     ]);
     return { rows, names };
   }, [profileId]);
+  useDataChanged(() => void reload());
   const [formOpen, setFormOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<SymptomLog | null>(null);
   const [severeOnly, setSevereOnly] = React.useState(false);
@@ -1242,7 +1290,7 @@ function SymptomStrip({ rows }: { rows: SymptomLog[] }) {
   );
 }
 
-function SymptomForm({
+export function SymptomForm({
   open,
   editing,
   profileId,
@@ -1257,7 +1305,7 @@ function SymptomForm({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const toast = useToast();
   const [symptomName, setSymptomName] = React.useState("");
   const [date, setDate] = React.useState(todayISO());
@@ -1289,20 +1337,59 @@ function SymptomForm({
         severity: Number(severity),
         notes: notes.trim() || null,
       };
-      if (editing) await updateSymptomEntry(editing.id, data);
-      else await createSymptomEntry(data);
-      onSaved();
-      toast.show(t(editing ? "toasts.updated" : "toasts.added", { name: data.symptomName }));
+      if (editing) {
+        await updateSymptomEntry(editing.id, data);
+        onSaved();
+        toast.show(t("toasts.updated", { name: data.symptomName }));
+      } else {
+        const id = await createSymptomEntry(data);
+        onSaved();
+        toast.showUndo(t("toasts.added", { name: data.symptomName }), async () => {
+          await deleteSymptomEntry(id);
+          onSaved();
+        });
+      }
     } finally {
       setSaving(false);
     }
   };
 
-  const nameOptions = names.map((n) => ({
-    value: n,
-    label: n,
-    group: t("symptoms.previouslyLogged"),
-  }));
+  const nameOptions = React.useMemo(() => {
+    const logged = new Set(names.map((n) => n.toLowerCase()));
+    const own = names.map((n) => {
+      const c = findCatalogSymptom(n);
+      return {
+        value: n,
+        label: n,
+        group: t("symptoms.previouslyLogged"),
+        keywords: c ? [c.en, c.ru, ...(c.keywords ?? [])] : undefined,
+      };
+    });
+    const catalog = SYMPTOM_CATEGORIES.flatMap((cat) =>
+      SYMPTOMS.filter(
+        (x) =>
+          x.category === cat && !logged.has(x.en.toLowerCase()) && !logged.has(x.ru.toLowerCase()),
+      ).map((x) => {
+        const label = lang === "ru" ? x.ru : x.en;
+        return {
+          value: label,
+          label,
+          group: t(`symptoms.categories.${cat}`),
+          keywords: [lang === "ru" ? x.en : x.ru, ...(x.keywords ?? [])],
+        };
+      }),
+    );
+    return [...own, ...catalog];
+  }, [names, lang, t]);
+
+  const suggestions = (
+    names.length
+      ? names
+      : POPULAR_SYMPTOMS.map((en) => {
+          const c = findCatalogSymptom(en)!;
+          return lang === "ru" ? c.ru : c.en;
+        })
+  ).slice(0, 8);
 
   return (
     <Dialog
@@ -1322,6 +1409,29 @@ function SymptomForm({
             placeholder={t("symptoms.namePlaceholder")}
             allowCustom
           />
+          {!editing && (
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {suggestions.map((n) => {
+                const active = n.toLowerCase() === symptomName.trim().toLowerCase();
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSymptomName(n)}
+                    className={cn(
+                      "press rounded-full border px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                      active
+                        ? "border-transparent bg-primary/15 text-primary"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                    )}
+                  >
+                    {n}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label={t("symptoms.table.date")}>
@@ -1332,13 +1442,11 @@ function SymptomForm({
           </Field>
         </div>
         <Field label={t("symptoms.fields.severity")}>
-          <SelectMenu
-            value={severity}
-            onChange={setSeverity}
-            options={Array.from({ length: 10 }, (_, i) => String(i + 1)).map((n) => ({
-              value: n,
-              label: t(`symptomSeverity.${n}`),
-            }))}
+          <SeverityScale
+            value={Number(severity)}
+            onChange={(n) => setSeverity(String(n))}
+            label={t("symptoms.fields.severity")}
+            describe={(n) => t(`symptomSeverity.${n}`)}
           />
         </Field>
         <Field label={t("symptoms.fields.notesOptional")}>
@@ -1355,7 +1463,17 @@ function SymptomForm({
   );
 }
 
-// ── shared bits ──────────────────────────────────────────────────────────────
+// ── shared bits ──
+
+/** The newest row by date, then time, then id — the reading a new one follows. */
+function latestBy<T extends { id: number; date: string; time?: string | null }>(
+  rows: T[],
+): T | null {
+  const key = (r: T) => `${r.date} ${r.time ?? ""} ${String(r.id).padStart(9, "0")}`;
+  return rows.reduce<T | null>((a, r) => (!a || key(r) > key(a) ? r : a), null);
+}
+
+// ──────────────────────────────────────────────────────────────
 
 function GoalButton({
   goal,

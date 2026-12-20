@@ -43,6 +43,23 @@ describe("buildCommands", () => {
   });
 });
 
+describe("entry and settings commands", () => {
+  it("offers quick entry and every settings section, gated like their sections", () => {
+    const ids = buildCommands(ALL).map((c) => c.id);
+    expect(ids).toContain("entry:weight");
+    expect(ids).toContain("settings:encryption");
+    expect(ids).toContain("shortcuts");
+    const noJournal = new Set(SECTION_GROUPS.filter((g) => g !== "vitals"));
+    const without = buildCommands(noJournal).map((c) => c.id);
+    expect(without).not.toContain("entry:weight");
+  });
+
+  it("finds a command by its keywords", () => {
+    expect(commandMatches("Appearance", "тема", ["тема", "theme"])).toBe(true);
+    expect(commandMatches("Appearance", "пароль", ["тема"])).toBe(false);
+  });
+});
+
 describe("commandMatches", () => {
   it("matches case- and accent-insensitively on a substring", () => {
     expect(commandMatches("Lab results", "labs")).toBe(false);

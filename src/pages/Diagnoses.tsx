@@ -37,6 +37,8 @@ import { DateInput } from "@/components/ui/date-input";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogActions } from "@/components/ui/dialog";
+import { Segmented } from "@/components/ui/segmented";
+import { Switch } from "@/components/ui/switch";
 import { DurationTimeline, type DurationItem } from "@/components/charts/DurationTimeline";
 import {
   Table,
@@ -53,6 +55,7 @@ import { customNames, diagnosisLabel } from "@/lib/condition-search";
 import { endAfter, episodeDays, episodesByYear, overlappingEpisodes } from "@/lib/illness";
 import { pluralForm } from "@/lib/plural";
 import { useI18n } from "@/lib/i18n";
+import { useDataChanged } from "@/components/app/QuickEntry";
 
 /** Bar fill per diagnosis status, aligned with the status badge semantics. */
 const STATUS_COLOR: Record<Diagnosis["status"], string> = {
@@ -71,6 +74,7 @@ export function Diagnoses() {
     loading,
     reload,
   } = useQuery(() => listDiagnoses(profileId), [profileId]);
+  useDataChanged(() => void reload());
   const { data: relations } = useQuery(async () => {
     const list = await listDiagnoses(profileId);
     const active = list.filter((d) => d.status === "active" && d.kind !== "episode");
@@ -749,14 +753,19 @@ export function DiagnosisForm({
             : resolvedDate || date,
         visitId: editing ? editing.visitId : (defaultVisitId ?? null),
       } satisfies Partial<Diagnosis>;
-      if (editing) await updateDiagnosis(editing.id, data);
-      else await createDiagnosis(data);
-      toast.show(
-        t(editing ? "toasts.updated" : "toasts.added", {
-          name: diagnosisLabel(data, lang),
-        }),
-      );
-      onSaved();
+      const name = diagnosisLabel(data, lang);
+      if (editing) {
+        await updateDiagnosis(editing.id, data);
+        toast.show(t("toasts.updated", { name }));
+        onSaved();
+      } else {
+        const id = await createDiagnosis(data);
+        toast.showUndo(t("toasts.added", { name }), async () => {
+          await deleteDiagnosis(id);
+          onSaved();
+        });
+        onSaved();
+      }
     } finally {
       setSaving(false);
     }
@@ -776,29 +785,26 @@ export function DiagnosisForm({
       guardUnsaved
     >
       <div className="grid gap-3">
-        <div className="flex rounded-lg border p-0.5" role="radiogroup">
-          {(["episode", "condition"] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              role="radio"
-              aria-checked={kind === k}
-              onClick={() => {
-                setKind(k);
-                setKindTouched(true);
-              }}
-              className={cn(
-                "flex-1 rounded-md px-3 py-1.5 text-left text-xs transition-colors",
-                kind === k
-                  ? "bg-secondary text-foreground"
-                  : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              <span className="block text-sm font-medium">{t(`illness.kind.${k}`)}</span>
-              {t(`illness.kindHint.${k}`)}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          fill
+          itemClassName="h-auto flex-col items-start gap-0 px-3 py-1.5 text-left font-normal"
+          value={kind}
+          onChange={(k) => {
+            setKind(k);
+            setKindTouched(true);
+          }}
+          options={(["episode", "condition"] as const).map((k) => ({
+            value: k,
+            label: (
+              <>
+                <span className="text-sm font-medium text-foreground">
+                  {t(`illness.kind.${k}`)}
+                </span>
+                <span>{t(`illness.kindHint.${k}`)}</span>
+              </>
+            ),
+          }))}
+        />
 
         <Field label={t(episode ? "illness.fields.what" : "fields.name")}>
           <ConditionPicker
@@ -806,36 +812,43 @@ export function DiagnosisForm({
             onChange={choose}
             custom={custom}
             course={episode ? "acute" : "chronic"}
-            autoFocus={!editing}
+            autoFocus
           />
         </Field>
 
         {episode ? (
-          <>
+          <div key="episode" className="grid animate-reveal gap-3">
             <div className="grid grid-cols-2 gap-3">
               <Field label={t("illness.fields.start")}>
                 <DateInput value={date} onChange={setDate} disableFuture />
               </Field>
               <Field label={t("illness.fields.end")}>
                 {ongoing ? (
-                  <div className="flex h-9 items-center rounded-md border border-dashed px-3 text-sm text-muted-foreground">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOngoing(false);
+                      if (endDate < date) setEndDate(endAfter(date, 7, today));
+                    }}
+                    className="press flex h-9 w-full animate-fade-in items-center rounded-md border border-dashed px-3 text-left text-sm text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                  >
                     {t("illness.stillIll")}
-                  </div>
+                  </button>
                 ) : (
-                  <DateInput value={endDate} onChange={setEndDate} disableFuture />
+                  <div className="animate-fade-in">
+                    <DateInput value={endDate} onChange={setEndDate} disableFuture />
+                  </div>
                 )}
               </Field>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <label className="mr-1 inline-flex cursor-pointer items-center gap-1.5 text-sm">
-                <input
-                  type="checkbox"
+              <label className="mr-1.5 inline-flex cursor-pointer items-center gap-2 text-sm">
+                <Switch
                   checked={ongoing}
-                  onChange={(e) => {
-                    setOngoing(e.target.checked);
-                    if (!e.target.checked && endDate < date) setEndDate(endAfter(date, 7, today));
+                  onChange={(next) => {
+                    setOngoing(next);
+                    if (!next && endDate < date) setEndDate(endAfter(date, 7, today));
                   }}
-                  className="size-4 accent-[var(--primary)]"
                 />
                 {t("illness.stillIll")}
               </label>
@@ -848,10 +861,10 @@ export function DiagnosisForm({
                     setEndDate(endAfter(date, n, today));
                   }}
                   className={cn(
-                    "rounded-full border px-2 py-0.5 text-xs transition-colors hover:bg-muted",
+                    "press rounded-full border px-2.5 py-0.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                     !ongoing && days === n && endDate === endAfter(date, n, today)
-                      ? "border-primary text-primary"
-                      : "text-muted-foreground",
+                      ? "border-transparent bg-primary/15 text-primary"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
                   )}
                 >
                   {t(`illness.days.${pluralForm(lang, n)}`, { n: String(n) })}
@@ -859,7 +872,7 @@ export function DiagnosisForm({
               ))}
             </div>
             {!endBeforeStart && !futureStart && (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-muted-foreground tabular-nums">
                 {ongoing
                   ? t("illness.dayOf", { n: String(days) })
                   : t("illness.lasted", {
@@ -867,9 +880,9 @@ export function DiagnosisForm({
                     })}
               </p>
             )}
-          </>
+          </div>
         ) : (
-          <>
+          <div key="condition" className="grid animate-reveal gap-3">
             <div className="grid grid-cols-2 gap-3">
               <Field label={t("fields.date")}>
                 <DateInput value={date} onChange={setDate} disableFuture />
@@ -887,19 +900,21 @@ export function DiagnosisForm({
               </Field>
             </div>
             {status !== "active" && (
-              <Field label={t("diagnoses.fields.resolvedDate")}>
-                <DateInput value={resolvedDate} onChange={setResolvedDate} disableFuture />
-              </Field>
+              <div className="animate-reveal">
+                <Field label={t("diagnoses.fields.resolvedDate")}>
+                  <DateInput value={resolvedDate} onChange={setResolvedDate} disableFuture />
+                </Field>
+              </div>
             )}
-          </>
+          </div>
         )}
         {endBeforeStart && (
-          <p className="text-[11px] text-amber-600 dark:text-amber-500">
+          <p className="animate-reveal text-[11px] text-amber-600 dark:text-amber-500">
             {t("common.validation.resolvedBeforeStart")}
           </p>
         )}
         {overlaps.length > 0 && (
-          <p className="rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-400">
+          <p className="animate-reveal rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-400">
             {t("illness.overlap", {
               dates: overlaps
                 .map((o) =>

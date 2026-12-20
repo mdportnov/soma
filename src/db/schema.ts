@@ -20,6 +20,15 @@ import { sqliteTable, integer, text, real, index, uniqueIndex } from "drizzle-or
 export type UiPrefs = {
   sectionsHidden?: string[];
   dashboardHidden?: string[];
+  /** Dashboard block order, when the user rearranged it. */
+  dashboardOrder?: string[];
+  /** Interface choices from `lib/ui-prefs.ts`: start page, week start, dashboard tiles and widths. */
+  interface?: {
+    startPage?: string;
+    weekStart?: string;
+    quickHidden?: string[];
+    widths?: Record<string, string>;
+  };
   notifications?: {
     medication?: boolean;
     retest?: boolean;

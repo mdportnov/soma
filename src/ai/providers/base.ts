@@ -217,6 +217,7 @@ export abstract class BaseProvider implements AIProvider {
    * data. Opening the stream is retried like `postJson`; once bytes have
    * arrived nothing is retried — the caller has already shown them. A stream
    * that goes silent for `transport.timeoutMs` is aborted as a network error.
+   * `framing` "ndjson" reads one JSON object per line (Ollama's native API).
    */
   protected async postStream(
     url: string,
@@ -224,7 +225,9 @@ export abstract class BaseProvider implements AIProvider {
     body: unknown,
     signal: AbortSignal | undefined,
     onEvent: (data: string, event: string | null) => void,
+    framing: "sse" | "ndjson" = "sse",
   ): Promise<void> {
+    const drain = framing === "ndjson" ? drainNdjsonLines : drainSseEvents;
     const opened = await this.withRetry(() => this.openRequest(url, headers, body, signal));
     const reader = opened.res.body?.getReader();
     if (!reader) {
@@ -275,10 +278,10 @@ export abstract class BaseProvider implements AIProvider {
         }
         if (chunk.done) break;
         buffer += decoder.decode(chunk.value, { stream: true });
-        buffer = drainSseEvents(buffer, handle);
+        buffer = drain(buffer, handle);
       }
       buffer += decoder.decode();
-      drainSseEvents(`${buffer}\n\n`, handle);
+      drain(`${buffer}\n\n`, handle);
     } catch (e) {
       this.logFailure(e);
       throw e;
@@ -430,10 +433,24 @@ export function drainSseEvents(
   return tail;
 }
 
+/** Hands every complete line of an NDJSON stream to `onEvent`; returns the unfinished tail. */
+export function drainNdjsonLines(
+  buffer: string,
+  onEvent: (data: string, event: string | null) => void,
+): string {
+  const lines = buffer.split("\n");
+  const tail = lines.pop() ?? "";
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed) onEvent(trimmed, null);
+  }
+  return tail;
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Maps an HTTP status onto the coarse error taxonomy the UI branches on. */
-function classifyStatus(status: number): AIErrorKind {
+export function classifyStatus(status: number): AIErrorKind {
   if (status === 401 || status === 403) return "auth";
   if (status === 429) return "rate_limit";
   if (status === 503 || status === 529) return "overloaded";

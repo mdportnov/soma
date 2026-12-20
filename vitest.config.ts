@@ -26,6 +26,8 @@ export default defineConfig({
         "src/ai/import/validate.ts",
         "src/db/guards.ts",
         "src/lib/releases.ts",
+        "src/ai/models/catalog.ts",
+        "src/ai/models/endpoint.ts",
       ],
       thresholds: {
         statements: 90,

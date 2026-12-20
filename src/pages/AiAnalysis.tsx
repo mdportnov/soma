@@ -24,14 +24,17 @@ import { useApp } from "@/app/AppContext";
 import { useQuery } from "@/hooks/useQuery";
 import { staggerDelay } from "@/lib/motion";
 import {
-  buildProvider,
   effectiveModelId,
   getConfiguredProvider,
+  getProviderEntry,
   loadAiSettings,
-  modelRegistry,
+  providerEndpoint,
   saveAiSettings,
 } from "@/ai";
-import { getApiKey } from "@/ai/keystore";
+import { readCatalogCache } from "@/ai/models/cache";
+import { withProviderPdf } from "@/ai/models/catalog";
+import { choiceOptions, choicesFor } from "@/components/app/AiModelPicker";
+import { Combobox } from "@/components/ui/combobox";
 import type { AIProvider } from "@/ai/types";
 import { revertHealthChangeSet } from "@/ai/agent/revert";
 import { buildHealthContext } from "@/ai/context";
@@ -67,7 +70,6 @@ import {
   type RecordTitles,
 } from "@/components/chat/AssistantContent";
 import { recordKey, resolveRecordTitles } from "@/components/chat/record-title";
-import { SelectMenu } from "@/components/ui/select-menu";
 import { ThreadList } from "@/components/chat/ThreadList";
 import { ThreadDetails } from "@/components/chat/ThreadDetails";
 import { ToolCallList, toolCallFromEvent, type ToolCallView } from "@/components/chat/ToolCallList";
@@ -392,6 +394,21 @@ export function AiAnalysis() {
     return () => window.removeEventListener("keydown", onKey);
   }, [newThread, togglePanel]);
 
+  // Same list as Settings → AI, from the cached catalog (no network here).
+  // Memoized: the page re-renders on every streamed token.
+  const modelList = React.useMemo(() => {
+    const settings = loadAiSettings();
+    const entry = getProviderEntry(settings.providerId);
+    if (!entry) return null;
+    const cached = readCatalogCache(entry.id, providerEndpoint(settings));
+    const live = cached ? withProviderPdf(cached.models, entry.pdf) : null;
+    return choicesFor(entry, live, modelId, settings.modelCaps, false);
+  }, [modelId]);
+  const modelOptions = React.useMemo(
+    () => (modelList ? choiceOptions(modelList, t) : []),
+    [modelList, t],
+  );
+
   if (loading || !boot || threadId == null) return <Loading />;
 
   if (!boot.provider) {
@@ -420,26 +437,18 @@ export function AiAnalysis() {
 
   const provider = providerOverride ?? boot.provider;
 
-  const modelOptions = (() => {
-    const settings = loadAiSettings();
-    const entry = modelRegistry.find((item) => item.id === settings.providerId);
-    const options = (entry?.models ?? []).map((model) => ({ value: model.id, label: model.label }));
-    if (modelId && !options.some((option) => option.value === modelId)) {
-      options.unshift({ value: modelId, label: modelId });
-    }
-    return options;
-  })();
-
   // Switching the model here is the same setting as in Settings → AI, applied
   // to the next question without leaving the chat.
   const changeModel = async (next: string) => {
     if (next === modelId || pending) return;
     const settings = loadAiSettings();
     try {
-      const key = await getApiKey(settings.providerId);
-      if (!key) throw new Error("missing key");
-      saveAiSettings({ ...settings, modelId: next, customModel: "" });
-      setProviderOverride(buildProvider(settings.providerId, key, next));
+      const caps = modelList?.choices.find((c) => c.model.id === next)?.model.caps ?? null;
+      const updated = { ...settings, modelId: next, customModel: "", modelCaps: caps };
+      const nextProvider = await getConfiguredProvider(updated);
+      if (!nextProvider) throw new Error("AI setup incomplete");
+      saveAiSettings(updated);
+      setProviderOverride(nextProvider);
       setModelId(next);
       toast.show(t("aiAnalysis.modelChanged", { model: next }));
     } catch {
@@ -818,12 +827,14 @@ export function AiAnalysis() {
             {modelOptions.length > 0 && (
               <Tooltip content={t("aiAnalysis.model")}>
                 <div className="w-44 shrink-0">
-                  <SelectMenu
+                  <Combobox
                     value={modelId}
                     onChange={(value) => void changeModel(value)}
                     options={modelOptions}
                     disabled={pending}
-                    className="h-8 text-xs"
+                    size="sm"
+                    allowCustom
+                    aria-label={t("aiAnalysis.model")}
                   />
                 </div>
               </Tooltip>

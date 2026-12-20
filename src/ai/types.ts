@@ -155,12 +155,23 @@ export type AIToolCall = {
 
 export type AgentMessage =
   | { role: "user"; content: string }
-  | { role: "assistant"; content: string; toolCalls?: AIToolCall[] }
+  | {
+      role: "assistant";
+      content: string;
+      toolCalls?: AIToolCall[];
+      /** Provider fields to send back unchanged with this turn (OpenRouter reasoning). */
+      replay?: Record<string, unknown>;
+    }
   | { role: "tool"; content: string; toolCallId: string; name: string };
 
 export type AgentTurnResult =
   | { kind: "message"; content: string }
-  | { kind: "tool_calls"; content: string; calls: AIToolCall[] };
+  | {
+      kind: "tool_calls";
+      content: string;
+      calls: AIToolCall[];
+      replay?: Record<string, unknown>;
+    };
 
 export type AgentTurnRequest = {
   messages: AgentMessage[];
@@ -226,6 +237,9 @@ export type AIErrorKind =
   /** The caller aborted the request (e.g. a chat "Stop" button) — never retried
    *  and never surfaced as an error to the user. */
   | "cancelled"
+  /** The selected model can't take this input at all (a PDF sent to an
+   *  images-only model) — caught before any request is made. */
+  | "unsupported_input"
   | "unknown";
 
 export class AIProviderError extends Error {

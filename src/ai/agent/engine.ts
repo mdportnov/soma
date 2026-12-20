@@ -132,7 +132,12 @@ export async function runHealthAgentTurn(input: {
       if (changeSet) return { content: draftFallback(input.language), changeSet };
       throw new Error("AI tool-call limit exceeded");
     }
-    messages.push({ role: "assistant", content: result.content, toolCalls: result.calls });
+    messages.push({
+      role: "assistant",
+      content: result.content,
+      toolCalls: result.calls,
+      ...(result.replay ? { replay: result.replay } : {}),
+    });
     const draftCalls = result.calls.filter((call) => call.name === "draft_health_changes");
     if (draftCalls.length > 1) throw new Error("AI returned multiple health change drafts");
     if (draftCalls[0]) {

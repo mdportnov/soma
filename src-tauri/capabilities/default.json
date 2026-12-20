@@ -124,6 +124,27 @@
           "url": "https://openrouter.ai/*"
         },
         {
+          "url": "https://api.deepseek.com/*"
+        },
+        {
+          "url": "http://localhost:*/*"
+        },
+        {
+          "url": "http://127.0.0.1:*/*"
+        },
+        {
+          "url": "https://localhost:*/*"
+        },
+        {
+          "url": "https://127.0.0.1:*/*"
+        },
+        {
+          "url": "http://localhost/*"
+        },
+        {
+          "url": "http://127.0.0.1/*"
+        },
+        {
           "url": "https://api.github.com/repos/mdportnov/soma/releases/latest"
         }
       ]

@@ -19,6 +19,8 @@ export type ComboboxOption = {
   label: string;
   group?: string;
   keywords?: string[];
+  /** Short muted note on the right of the row (e.g. "text only", "$0.30/M"). */
+  hint?: string;
   /** Internal: synthetic "use what you typed" row added by `allowCustom`. */
   isCustom?: boolean;
 };
@@ -33,6 +35,8 @@ type ComboboxProps = {
   "aria-label"?: string;
   /** Offer the typed query as a free-form value when it matches no option. */
   allowCustom?: boolean;
+  /** Compact trigger for toolbars. */
+  size?: "default" | "sm";
 };
 
 type PanelStyle = {
@@ -68,6 +72,7 @@ export function Combobox({
   disabled,
   className,
   allowCustom,
+  size = "default",
   "aria-label": ariaLabel,
 }: ComboboxProps) {
   const { t } = useI18n();
@@ -108,6 +113,24 @@ export function Combobox({
       ? { value: trimmedQuery, label: trimmedQuery, isCustom: true }
       : null;
   const flatOptions = customOption ? [...filtered, customOption] : filtered;
+
+  // With free-form input, Enter must keep exactly what was typed unless an
+  // option really contains it — a fuzzy look-alike (another model id) is not
+  // what the user meant.
+  const defaultIndexFor = (raw: string): number => {
+    const typed = raw.trim();
+    if (!allowCustom || !typed) return 0;
+    const q = normalizeLabel(typed);
+    const hits = filterOptions(orderedOptions, typed);
+    const exact = hits.findIndex(
+      (o) => o.value === typed || normalizeLabel(o.label) === normalizeLabel(typed),
+    );
+    if (exact >= 0) return exact;
+    const contains = hits.some((o) =>
+      [o.label, o.value, ...(o.keywords ?? [])].some((t) => normalizeLabel(t).includes(q)),
+    );
+    return contains ? 0 : hits.length;
+  };
 
   const computePanel = useCallback(() => {
     if (!triggerRef.current) return;
@@ -267,6 +290,7 @@ export function Combobox({
     <div className={cn("relative", className)}>
       <button
         ref={triggerRef}
+        title={selectedLabel ?? undefined}
         type="button"
         role="combobox"
         aria-label={ariaLabel}
@@ -277,7 +301,8 @@ export function Combobox({
         onKeyDown={onKeyDown}
         onClick={() => (open ? closePanel() : openPanel())}
         className={cn(
-          "flex h-9 w-full items-center justify-between rounded-md border border-input bg-card pl-3 pr-2.5 text-sm transition-colors",
+          "flex w-full items-center justify-between rounded-md border border-input bg-card pl-3 pr-2.5 transition-colors",
+          size === "sm" ? "h-8 text-xs" : "h-9 text-sm",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:border-ring",
           "disabled:cursor-not-allowed disabled:opacity-50",
           !selectedLabel && "text-muted-foreground",
@@ -325,8 +350,9 @@ export function Combobox({
                 }
                 value={query}
                 onChange={(e) => {
-                  setQuery(e.target.value);
-                  setActiveIndex(0);
+                  const next = e.target.value;
+                  setQuery(next);
+                  setActiveIndex(defaultIndexFor(next));
                   navByKeyboard.current = true;
                 }}
                 placeholder={t("common.search")}
@@ -436,12 +462,21 @@ function OptionRow({
       )}
     >
       <span className="flex min-w-0 flex-col">
-        <span className="truncate">{opt.label}</span>
+        <span className="truncate" title={opt.label}>
+          {opt.label}
+        </span>
         {showGroup && opt.group && (
           <span className="text-[10px] text-muted-foreground">{opt.group}</span>
         )}
       </span>
-      {isSelected && <Check className="size-3.5 shrink-0 text-primary" />}
+      <span className="flex shrink-0 items-center gap-2">
+        {opt.hint && (
+          <span className="max-w-40 truncate text-[11px] text-muted-foreground" title={opt.hint}>
+            {opt.hint}
+          </span>
+        )}
+        {isSelected && <Check className="size-3.5 shrink-0 text-primary" />}
+      </span>
     </div>
   );
 }

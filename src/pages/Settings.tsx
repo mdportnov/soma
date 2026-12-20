@@ -36,12 +36,18 @@ import {
 import {
   buildProvider,
   effectiveModelId,
+  getProviderEntry,
   loadAiSettings,
   modelRegistry,
+  providerEndpoint,
+  resolveApiKey,
   saveAiSettings,
   type AiSettings,
 } from "@/ai";
-import { deleteApiKey, getApiKey, setApiKey } from "@/ai/keystore";
+import { deleteApiKey, setApiKey, storedKeyHint } from "@/ai/keystore";
+import { useModelCatalog } from "@/hooks/useModelCatalog";
+import { AiEndpointField, AiModelPicker, choicesFor } from "@/components/app/AiModelPicker";
+import { capsForSelection } from "@/ai/models/catalog";
 import { useKeychainStatus } from "@/hooks/useKeychainStatus";
 import { KeychainNotice } from "@/components/app/KeychainNotice";
 import { useToast } from "@/components/app/Toast";
@@ -582,48 +588,93 @@ function AiSettingsCard({ focused }: { focused: boolean }) {
     recheck: recheckKeychain,
   } = useKeychainStatus();
   const [settings, setSettings] = React.useState<AiSettings>(() => loadAiSettings());
+  // Latest settings for handlers that run before a re-render (blur + pick).
+  const settingsRef = React.useRef(settings);
   const [open, setOpen] = React.useState(focused);
   const [keyInput, setKeyInput] = React.useState("");
-  const [hasStoredKey, setHasStoredKey] = React.useState<boolean | null>(null);
+  // The key hint belongs to one provider: after a switch it is re-read at
+  // once instead of showing the previous provider's state for a render.
+  const [keyHint, setKeyHint] = React.useState(() => ({
+    providerId: settings.providerId,
+    value: storedKeyHint(settings.providerId),
+  }));
+  const hasStoredKey =
+    keyHint.providerId === settings.providerId ? keyHint.value : storedKeyHint(settings.providerId);
+  const setHasStoredKey = React.useCallback(
+    (value: boolean | null) => setKeyHint({ providerId: settingsRef.current.providerId, value }),
+    [],
+  );
+  // A key just saved or tested, kept in memory so the model list loads
+  // without another keychain read (keys are read only on explicit actions).
+  const [freshKey, setFreshKey] = React.useState<{ providerId: string; key: string } | null>(null);
+  const [keyVersion, setKeyVersion] = React.useState(0);
   const [testState, setTestState] = React.useState<
     { kind: "idle" } | { kind: "testing" } | { kind: "ok" } | { kind: "error"; message: string }
   >({ kind: "idle" });
 
-  const provider = modelRegistry.find((p) => p.id === settings.providerId) ?? null;
-  // Only multimodal models qualify for the import pipeline (§5); the registry
-  // already filters, but guard anyway in case of manual registry edits.
-  const usableModels = provider?.models.filter((m) => m.supports_vision && m.supports_pdf) ?? [];
+  const provider = getProviderEntry(settings.providerId);
+  const endpoint = providerEndpoint(settings);
+  const catalog = useModelCatalog(provider, {
+    endpoint,
+    hasKey: hasStoredKey,
+    keyVersion,
+    freshKey: freshKey?.providerId === settings.providerId ? freshKey.key : null,
+    onKeyResolved: setHasStoredKey,
+  });
+  const local = provider?.kind === "local";
 
   React.useEffect(() => {
     if (focused) setOpen(true);
   }, [focused]);
 
-  React.useEffect(() => {
-    setHasStoredKey(null);
-    if (!settings.providerId) return;
-    let cancelled = false;
-    getApiKey(settings.providerId)
-      .then((k) => !cancelled && setHasStoredKey(!!k))
-      .catch(() => !cancelled && setHasStoredKey(false));
-    return () => {
-      cancelled = true;
-    };
-  }, [settings.providerId]);
+  const persist = (next: AiSettings) => {
+    settingsRef.current = next;
+    saveAiSettings(next);
+    setSettings(next);
+  };
 
   const update = (patch: Partial<AiSettings>) => {
-    const next = { ...settings, ...patch };
-    setSettings(next);
-    saveAiSettings(next);
+    persist({ ...settingsRef.current, ...patch });
     setTestState({ kind: "idle" });
     notifySetupChanged();
+  };
+
+  // A model picked from the built-in list (or typed) learns its real
+  // capabilities once the provider's list has it — import gating relies on them.
+  React.useEffect(() => {
+    if (!provider || !catalog.live) return;
+    const current = settingsRef.current;
+    const id = effectiveModelId(current);
+    const live = catalog.live.find((m) => m.id === id);
+    if (!live) return;
+    const caps = capsForSelection(
+      choicesFor(provider, catalog.live, id, current.modelCaps, true),
+      id,
+    );
+    const prev = current.modelCaps;
+    if (prev && prev.vision === caps.vision && prev.pdf === caps.pdf && prev.tools === caps.tools) {
+      return;
+    }
+    persist({ ...current, modelCaps: caps });
+    notifySetupChanged();
+  }, [catalog.live, provider]);
+
+  const changeEndpoint = (url: string | null) => {
+    if (!provider) return;
+    const endpoints = { ...settingsRef.current.endpoints };
+    if (url) endpoints[provider.id] = url;
+    else delete endpoints[provider.id];
+    update({ endpoints });
   };
 
   const saveKey = async () => {
     if (!settings.providerId || !keyInput.trim()) return;
     try {
       await setApiKey(settings.providerId, keyInput.trim());
+      setFreshKey({ providerId: settings.providerId, key: keyInput.trim() });
       setKeyInput("");
       setHasStoredKey(true);
+      setKeyVersion((v) => v + 1);
       setTestState({ kind: "idle" });
       notifySetupChanged();
     } catch {
@@ -644,7 +695,9 @@ function AiSettingsCard({ focused }: { focused: boolean }) {
     });
     if (!ok) return;
     await deleteApiKey(settings.providerId);
+    setFreshKey(null);
     setHasStoredKey(false);
+    setKeyVersion((v) => v + 1);
     setTestState({ kind: "idle" });
     notifySetupChanged();
     toast.show(t("toasts.apiKeyRemoved"));
@@ -654,16 +707,20 @@ function AiSettingsCard({ focused }: { focused: boolean }) {
     if (!settings.providerId) return;
     setTestState({ kind: "testing" });
     try {
-      const key = await getApiKey(settings.providerId);
-      if (!key) throw new Error("No API key stored for this provider");
+      const key = await resolveApiKey(settings.providerId);
+      if (provider?.auth !== "none") setHasStoredKey(!!key || storedKeyHint(settings.providerId));
       const model = effectiveModelId(settings);
-      if (!model) throw new Error("Select a model first");
-      await buildProvider(settings.providerId, key, model).testKey();
+      if (!model) throw new Error(t("settings.ai.selectModelFirst"));
+      await buildProvider(settings.providerId, key, model, endpoint).testKey();
       setTestState({ kind: "ok" });
+      // The key works: load the account's model list with it if not loaded yet.
+      if (key && !catalog.live) setFreshKey({ providerId: settings.providerId, key });
     } catch (e) {
       setTestState({ kind: "error", message: e instanceof Error ? e.message : String(e) });
     }
   };
+
+  const canTest = !!provider && (provider.auth !== "required" || hasStoredKey !== false);
 
   return (
     <Collapsible
@@ -692,81 +749,91 @@ function AiSettingsCard({ focused }: { focused: boolean }) {
           <Field label={t("settings.ai.provider")}>
             <SelectMenu
               value={settings.providerId || null}
-              onChange={(v) => update({ providerId: v, modelId: "", customModel: "" })}
+              onChange={(v) =>
+                v !== settings.providerId &&
+                update({ providerId: v, modelId: "", customModel: "", modelCaps: null })
+              }
               placeholder={t("settings.ai.aiDisabled")}
               options={[
                 { value: "", label: t("settings.ai.aiDisabled") },
-                ...modelRegistry.map((p) => ({ value: p.id, label: p.label })),
+                ...modelRegistry.map((p) => ({
+                  value: p.id,
+                  label: p.label,
+                  description: p.kind === "local" ? t("settings.ai.localProvider") : undefined,
+                })),
               ]}
             />
           </Field>
           {provider && (
             <Field label={t("settings.ai.model")}>
-              <SelectMenu
-                value={settings.modelId || null}
-                onChange={(v) => update({ modelId: v })}
-                placeholder={t("common.selectModel")}
-                options={usableModels.map((m) => ({ value: m.id, label: m.label }))}
+              <AiModelPicker
+                provider={provider}
+                catalog={catalog}
+                endpoint={endpoint}
+                modelId={effectiveModelId(settings)}
+                modelCaps={settings.modelCaps}
+                onChange={(modelId, modelCaps) => update({ modelId, customModel: "", modelCaps })}
               />
             </Field>
           )}
         </div>
 
-        {provider && (
-          <>
-            <Field label={t("settings.ai.customModel")}>
-              <Input
-                value={settings.customModel}
-                onChange={(e) => update({ customModel: e.target.value })}
-                placeholder={t("settings.ai.customModelPlaceholder")}
-              />
-            </Field>
+        {provider && local && (
+          <AiEndpointField
+            provider={provider}
+            value={endpoint ?? provider.defaultBaseUrl ?? ""}
+            onCommit={changeEndpoint}
+            catalog={catalog}
+          />
+        )}
 
-            <div className="rounded-lg border bg-muted/40 p-3">
-              <div className="flex items-center gap-2">
-                <KeyRound className="size-4 text-muted-foreground" />
-                <p className="text-xs font-medium">
-                  {t("settings.ai.apiKeyFor")} {provider.label}
-                  {hasStoredKey === null ? (
-                    <span className="text-muted-foreground"> · {t("settings.ai.checking")}</span>
-                  ) : hasStoredKey ? (
-                    <Badge variant="success" className="ml-2">
-                      <ShieldCheck className="size-3" /> {t("settings.ai.storedInKeychain")}
-                    </Badge>
-                  ) : (
-                    <Badge variant="secondary" className="ml-2">
-                      {t("settings.ai.notSet")}
-                    </Badge>
-                  )}
-                </p>
-              </div>
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                <Input
-                  type="password"
-                  value={keyInput}
-                  onChange={(e) => setKeyInput(e.target.value)}
-                  placeholder={provider.keyPlaceholder}
-                  className="max-w-sm"
-                  autoComplete="off"
-                />
-                <Button onClick={saveKey} disabled={!keyInput.trim() || keychainBlocked}>
-                  {t("settings.ai.saveKey")}
-                </Button>
-                {provider.keyUrl && (
-                  <Button variant="outline" onClick={() => void openUrl(provider.keyUrl!)}>
-                    <SquareArrowOutUpRight /> {t("settings.ai.getApiKey")}
+        {provider && (
+          <div className="rounded-lg border bg-muted/40 p-3">
+            {provider.auth !== "none" && (
+              <>
+                <div className="flex items-center gap-2">
+                  <KeyRound className="size-4 text-muted-foreground" />
+                  <p className="text-xs font-medium">
+                    {provider.auth === "optional"
+                      ? t("settings.ai.tokenOptionalFor", { name: provider.label })
+                      : `${t("settings.ai.apiKeyFor")} ${provider.label}`}
+                    {hasStoredKey === null ? (
+                      <span className="text-muted-foreground">
+                        {" "}
+                        · {t("settings.ai.notChecked")}
+                      </span>
+                    ) : hasStoredKey ? (
+                      <Badge variant="success" className="ml-2">
+                        <ShieldCheck className="size-3" /> {t("settings.ai.storedInKeychain")}
+                      </Badge>
+                    ) : (
+                      <Badge variant="secondary" className="ml-2">
+                        {t("settings.ai.notSet")}
+                      </Badge>
+                    )}
+                  </p>
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <Input
+                    type="password"
+                    value={keyInput}
+                    onChange={(e) => setKeyInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void saveKey();
+                    }}
+                    placeholder={provider.keyPlaceholder ?? t("settings.ai.tokenPlaceholder")}
+                    className="max-w-sm"
+                    autoComplete="off"
+                  />
+                  <Button onClick={saveKey} disabled={!keyInput.trim() || keychainBlocked}>
+                    {t("settings.ai.saveKey")}
                   </Button>
-                )}
-                {hasStoredKey && (
-                  <>
-                    <Button
-                      variant="outline"
-                      onClick={testKey}
-                      disabled={testState.kind === "testing"}
-                    >
-                      {testState.kind === "testing" ? <Loader2 className="animate-spin" /> : null}
-                      {t("settings.ai.testKey")}
+                  {provider.keyUrl && (
+                    <Button variant="outline" onClick={() => void openUrl(provider.keyUrl!)}>
+                      <SquareArrowOutUpRight /> {t("settings.ai.getApiKey")}
                     </Button>
+                  )}
+                  {hasStoredKey !== false && (
                     <Button
                       variant="ghost"
                       className="text-destructive"
@@ -774,24 +841,47 @@ function AiSettingsCard({ focused }: { focused: boolean }) {
                     >
                       <Trash2 /> {t("common.remove")}
                     </Button>
-                  </>
-                )}
-              </div>
-              {testState.kind === "ok" && (
-                <p className="mt-2 flex items-center gap-1.5 text-xs text-success-strong">
-                  <CheckCircle2 className="size-3.5" /> {t("settings.ai.keyWorks")}
-                </p>
+                  )}
+                </div>
+              </>
+            )}
+            <div
+              className={cn(
+                "flex flex-wrap items-center gap-2",
+                provider.auth !== "none" && "mt-2.5",
               )}
-              {testState.kind === "error" && (
-                <p className="mt-2 flex items-start gap-1.5 text-xs text-destructive">
-                  <XCircle className="mt-0.5 size-3.5 shrink-0" /> {testState.message}
-                </p>
+            >
+              <Button
+                variant="outline"
+                onClick={testKey}
+                disabled={!canTest || testState.kind === "testing" || !effectiveModelId(settings)}
+              >
+                {testState.kind === "testing" ? <Loader2 className="animate-spin" /> : null}
+                {local ? t("settings.ai.testConnection") : t("settings.ai.testKey")}
+              </Button>
+              {!effectiveModelId(settings) && (
+                <span className="text-[11px] text-muted-foreground">
+                  {t("settings.ai.selectModelFirst")}
+                </span>
               )}
             </div>
-          </>
+            {testState.kind === "ok" && (
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-success-strong">
+                <CheckCircle2 className="size-3.5" />{" "}
+                {local ? t("settings.ai.connectionWorks") : t("settings.ai.keyWorks")}
+              </p>
+            )}
+            {testState.kind === "error" && (
+              <p className="mt-2 flex items-start gap-1.5 text-xs text-destructive">
+                <XCircle className="mt-0.5 size-3.5 shrink-0" /> {testState.message}
+              </p>
+            )}
+          </div>
         )}
 
-        <p className="text-[11px] text-muted-foreground">{t("settings.ai.disclaimer")}</p>
+        <p className="text-[11px] text-muted-foreground">
+          {local ? t("settings.ai.disclaimerLocal") : t("settings.ai.disclaimer")}
+        </p>
       </div>
     </Collapsible>
   );

@@ -15,7 +15,7 @@ import { useQuery } from "@/hooks/useQuery";
 import { findDuplicatePanelsForImport, listBiomarkers, listMedications } from "@/db/repos";
 import type { PanelDuplicate, RecordDuplicate } from "@/lib/import-duplicates";
 import { HIGHLIGHT_PARAM } from "@/db/search-index";
-import { getConfiguredProvider } from "@/ai";
+import { getConfiguredProvider, getProviderEntry, loadAiSettings, providerEndpoint } from "@/ai";
 import { AIProviderError } from "@/ai/types";
 import type { AIErrorKind } from "@/ai/types";
 import { DOC_TYPE_MODULES, getDocTypeModule } from "@/ai/import/modules";
@@ -156,8 +156,21 @@ export function ImportWizard() {
 
   if (booting || !boot) return <Loading />;
 
-  // §5: stub everywhere an AI feature appears until a key is configured.
-  if (!boot.provider) {
+  // What the selected model can read, saved with the selection in Settings.
+  const aiSettings = loadAiSettings();
+  const providerEntry = getProviderEntry(aiSettings.providerId);
+  const modelCaps = aiSettings.modelCaps ?? null;
+  const pdfBlocked = providerEntry?.pdf === "none" || modelCaps?.pdf === false;
+  const pdfBlockedError = (): ImportError => ({
+    kind: "unsupported_input",
+    affordance: "settings",
+    message: t("importErrors.pdfUnsupported", { provider: providerEntry?.label ?? "" }),
+  });
+
+  // §5: stub everywhere an AI feature appears until a key is configured — and
+  // when the chosen model can't read documents at all (a text-only model).
+  const textOnly = !!boot.provider && modelCaps?.vision === false;
+  if (!boot.provider || textOnly) {
     return (
       <>
         <PageHeader
@@ -169,9 +182,13 @@ export function ImportWizard() {
             <div className="mb-3 flex size-11 items-center justify-center rounded-full bg-secondary">
               <Sparkles className="size-5 text-secondary-foreground" />
             </div>
-            <p className="text-sm font-medium">{t("importWizard.aiDisabledTitle")}</p>
+            <p className="text-sm font-medium">
+              {textOnly ? t("importWizard.textOnlyTitle") : t("importWizard.aiDisabledTitle")}
+            </p>
             <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-              {t("importWizard.aiDisabledDescription")}
+              {textOnly
+                ? t("importWizard.textOnlyDescription", { model: aiSettings.modelId })
+                : t("importWizard.aiDisabledDescription")}
             </p>
             <Link to={settingsPath("ai")} className="mt-4">
               <Button>
@@ -213,7 +230,19 @@ export function ImportWizard() {
         case "overloaded":
           return { kind: "overloaded", affordance: "retry", message: t("importErrors.overloaded") };
         case "network":
-          return { kind: "network", affordance: "retry", message: t("importErrors.network") };
+          return {
+            kind: "network",
+            affordance: "retry",
+            message:
+              providerEntry?.kind === "local" && e.status == null
+                ? t("importErrors.localUnreachable", {
+                    name: providerEntry.label,
+                    url: providerEndpoint(aiSettings) ?? "",
+                  })
+                : t("importErrors.network"),
+          };
+        case "unsupported_input":
+          return pdfBlockedError();
         case "bad_response":
           return {
             kind: "bad_response",
@@ -246,7 +275,14 @@ export function ImportWizard() {
   const pickFile = async () => {
     const selected = await open({
       multiple: false,
-      filters: [{ name: "Document", extensions: ["pdf", "jpg", "jpeg", "png", "webp"] }],
+      filters: [
+        {
+          name: "Document",
+          extensions: pdfBlocked
+            ? ["jpg", "jpeg", "png", "webp"]
+            : ["pdf", "jpg", "jpeg", "png", "webp"],
+        },
+      ],
     });
     if (typeof selected === "string") {
       setFilePath(selected);
@@ -258,6 +294,11 @@ export function ImportWizard() {
     if (!filePath || !docType) return;
     const module = getDocTypeModule(docType);
     if (!module) return;
+    // A dropped PDF bypasses the picker's filter: refuse before any upload.
+    if (pdfBlocked && mimeFromPath(filePath) === "application/pdf") {
+      setError(pdfBlockedError());
+      return;
+    }
     setStep({ name: "extracting" });
     setError(null);
     try {
@@ -405,7 +446,11 @@ export function ImportWizard() {
                     {t("importWizard.choosePrompt", { type: activeLabel.toLowerCase() })}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {t("importWizard.fileFormats")}
+                    {pdfBlocked
+                      ? t("importWizard.fileFormatsNoPdf", {
+                          provider: providerEntry?.label ?? "",
+                        })
+                      : t("importWizard.fileFormats")}
                   </p>
                   <Button className="mt-4" onClick={pickFile}>
                     <Upload /> {t("importWizard.chooseFile")}
@@ -413,7 +458,9 @@ export function ImportWizard() {
                 </>
               )}
               <p className="mt-5 max-w-sm text-[11px] leading-snug text-muted-foreground">
-                {t("importWizard.privacyNotice")}
+                {providerEntry?.kind === "local"
+                  ? t("importWizard.privacyNoticeLocal", { name: providerEntry.label })
+                  : t("importWizard.privacyNotice")}
               </p>
             </CardContent>
           </Card>

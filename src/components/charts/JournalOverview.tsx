@@ -25,6 +25,7 @@ import { kgToLb, type UnitSystem } from "@/lib/units";
 import { bpStageColor, isCrisis, isStage2 } from "@/lib/vitals";
 import { buildWeightSeries, goalStatus, goalTs, type WeightGoal } from "@/lib/weightGoal";
 import { GoalStatusChip } from "@/components/app/GoalStatusChip";
+import { QuickLog } from "@/components/app/QuickLog";
 import { useI18n } from "@/lib/i18n";
 
 type FocusTab = "weight" | "bp" | "symptoms";
@@ -81,7 +82,7 @@ export function JournalOverview({
   onEditGoal: () => void;
 }) {
   const { t, lang } = useI18n();
-  const { data, loading } = useQuery(
+  const { data, loading, reload } = useQuery(
     async () => {
       const [weight, bp, symptoms] = await Promise.all([
         listWeightLog(profileId),
@@ -104,13 +105,28 @@ export function JournalOverview({
   const unitLabel = imperial ? "lb" : "kg";
   const toDisplay = (kg: number) => (imperial ? kgToLb(kg) : kg);
 
+  const quickLog = (
+    <QuickLog
+      profileId={profileId}
+      unitSystem={unitSystem}
+      weight={weight}
+      bp={bp}
+      symptoms={symptoms}
+      onChanged={reload}
+      onMore={onAdd}
+    />
+  );
+
   if (weight.length === 0 && bp.length === 0 && symptoms.length === 0) {
     return (
-      <EmptyState
-        icon={Scale}
-        title={t("journal.overview.emptyTitle")}
-        description={t("journal.overview.emptyDescription")}
-      />
+      <div className="space-y-4">
+        {quickLog}
+        <EmptyState
+          icon={Scale}
+          title={t("journal.overview.emptyTitle")}
+          description={t("journal.quick.chartsSoon")}
+        />
+      </div>
     );
   }
 
@@ -265,6 +281,7 @@ export function JournalOverview({
 
   return (
     <div className="space-y-4">
+      {quickLog}
       <div className="flex items-center justify-end">
         <div className="flex rounded-lg border p-0.5">
           {RANGES.map((r) => (

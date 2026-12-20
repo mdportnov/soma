@@ -57,6 +57,7 @@ import { JournalOverview } from "@/components/charts/JournalOverview";
 import { WeightGoalDialog } from "@/components/app/WeightGoalDialog";
 import { GoalStatusChip } from "@/components/app/GoalStatusChip";
 import { buildWeightSeries, goalStatus, readWeightGoal, type WeightGoal } from "@/lib/weightGoal";
+import { canonicalSymptomName, checkBp, checkWeight, VITAL_LIMITS } from "@/lib/vitals-input";
 import {
   Table,
   TableBody,
@@ -66,7 +67,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDate, formatDateObject, formatValue, todayISO, uiLocale } from "@/lib/utils";
-import { kgToLb, lbToKg, type UnitSystem } from "@/lib/units";
+import { kgToLb, type UnitSystem } from "@/lib/units";
 import { isCrisis, isStage2 } from "@/lib/vitals";
 import { useToast } from "@/components/app/Toast";
 import { useConfirm } from "@/components/app/Confirm";
@@ -524,17 +525,27 @@ function WeightForm({
     setNotes(editing?.notes ?? "");
   }, [open, editing, imperial]);
 
-  const valid = date && weight.trim() !== "" && Number.isFinite(Number(weight));
+  const check = checkWeight(weight, imperial);
+  const valid = !!date && check.ok;
+  const weightError =
+    !check.ok && check.issue !== "empty"
+      ? check.issue === "invalid"
+        ? t("journal.quick.weightInvalid")
+        : t("journal.quick.range", {
+            min: String(check.min),
+            max: String(check.max),
+            unit: unitLabel,
+          })
+      : null;
 
   const save = async () => {
-    if (!valid) return;
+    if (!check.ok || !date) return;
     setSaving(true);
     try {
-      const n = Number(weight);
       const data = {
         profileId,
         date,
-        weightKg: imperial ? lbToKg(n) : n,
+        weightKg: check.kg,
         notes: notes.trim() || null,
       };
       if (editing) await updateWeightEntry(editing.id, data);
@@ -558,15 +569,17 @@ function WeightForm({
       <div className="grid gap-3">
         <div className="grid grid-cols-2 gap-3">
           <Field label={t("weight.table.date")}>
-            <DateInput value={date} onChange={setDate} />
+            <DateInput value={date} onChange={setDate} disableFuture />
           </Field>
           <Field label={`${t("weight.fields.weight")} (${unitLabel})`}>
             <Input
-              type="number"
-              step="any"
+              inputMode="decimal"
+              autoComplete="off"
               value={weight}
+              aria-invalid={!!weightError}
               onChange={(e) => setWeight(e.target.value)}
             />
+            {weightError && <p className="text-[11px] text-destructive">{weightError}</p>}
           </Field>
         </div>
         <Field label={t("weight.fields.notesOptional")}>
@@ -876,7 +889,25 @@ function BpForm({
   // Systolic must exceed diastolic; a transposed reading otherwise saves and is
   // mis-staged as "normal" (e.g. 80/120 → normal), hiding a real anomaly.
   const orderInvalid = bothEntered && sysNum <= diaNum;
-  const valid = date && bothEntered && !orderInvalid;
+  const bpCheck = checkBp(systolic, diastolic, heartRate);
+  const valid = !!date && bpCheck.ok;
+  const rangeIssues = bpCheck.ok
+    ? []
+    : (
+        [
+          ["systolic", t("bp.fields.systolic"), VITAL_LIMITS.systolic],
+          ["diastolic", t("bp.fields.diastolic"), VITAL_LIMITS.diastolic],
+          ["pulse", t("bp.fields.heartRate"), VITAL_LIMITS.pulse],
+        ] as const
+      ).flatMap(([key, label, [min, max]]) => {
+        const issue = bpCheck.issues[key];
+        if (!issue) return [];
+        return [
+          issue === "invalid"
+            ? t("journal.quick.bpWhole", { field: label })
+            : t("journal.quick.bpRange", { field: label, min: String(min), max: String(max) }),
+        ];
+      });
   const sysCrisis = sysTouched && Number.isFinite(sysNum) && sysNum > 180;
   const diaCrisis = diaTouched && Number.isFinite(diaNum) && diaNum > 120;
 
@@ -890,7 +921,7 @@ function BpForm({
         time: time.trim() || null,
         systolic: sysNum,
         diastolic: diaNum,
-        heartRateBpm: heartRate.trim() ? Number(heartRate) : null,
+        heartRateBpm: bpCheck.ok ? bpCheck.pulse : null,
         position: position || null,
         armSide: arm || null,
         notes: notes.trim() || null,
@@ -916,7 +947,7 @@ function BpForm({
       <div className="grid gap-3">
         <div className="grid grid-cols-2 gap-3">
           <Field label={t("bp.table.date")}>
-            <DateInput value={date} onChange={setDate} />
+            <DateInput value={date} onChange={setDate} disableFuture />
           </Field>
           <Field label={t("bp.fields.timeOptional")}>
             <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
@@ -954,6 +985,11 @@ function BpForm({
             {t("common.validation.bpOrder")}
           </p>
         )}
+        {rangeIssues.map((m) => (
+          <p key={m} className="text-[11px] text-destructive">
+            {m}
+          </p>
+        ))}
         <div className="grid grid-cols-2 gap-3">
           <Field label={t("bp.fields.position")}>
             <SelectMenu
@@ -1247,7 +1283,7 @@ function SymptomForm({
     try {
       const data = {
         profileId,
-        symptomName: symptomName.trim(),
+        symptomName: canonicalSymptomName(symptomName, names),
         date,
         time: time.trim() || null,
         severity: Number(severity),
@@ -1289,7 +1325,7 @@ function SymptomForm({
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label={t("symptoms.table.date")}>
-            <DateInput value={date} onChange={setDate} />
+            <DateInput value={date} onChange={setDate} disableFuture />
           </Field>
           <Field label={t("symptoms.fields.timeOptional")}>
             <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />

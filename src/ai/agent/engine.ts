@@ -18,8 +18,10 @@ import { localIsoDate } from "@/lib/clinical-date";
 
 // The overview tools answer broad questions in one call, so these bounds are
 // about runaway loops, not about starving a legitimate multi-step review.
-const MAX_ROUNDS = 8;
-const MAX_TOOL_CALLS = 16;
+const MAX_ROUNDS = 10;
+const MAX_TOOL_CALLS = 24;
+// Calls left when the model is told to stop reading and answer with what it has.
+const WRAP_UP_AT = MAX_TOOL_CALLS - 6;
 
 /** One tool call as the transcript shows it while the turn is still running. */
 export type AgentToolActivity = {
@@ -126,12 +128,14 @@ export async function runHealthAgentTurn(input: {
       return { content: content || (changeSet ? draftFallback(input.language) : ""), changeSet };
     }
     callsUsed += result.calls.length;
-    if (callsUsed > MAX_TOOL_CALLS) {
-      // A draft already made is still worth reviewing; only a turn with
-      // nothing to show for its calls is an error.
-      if (changeSet) return { content: draftFallback(input.language), changeSet };
-      throw new Error("AI tool-call limit exceeded");
+    if (callsUsed > MAX_TOOL_CALLS || round === MAX_ROUNDS - 1) {
+      // Out of budget: a draft already made is still worth reviewing, and a
+      // partial answer beats an error the user can do nothing about.
+      const partial = sanitizeEvidence(result.content ?? "", evidenceRefs);
+      if (changeSet) return { content: partial || draftFallback(input.language), changeSet };
+      return { content: partial || budgetFallback(input.language), changeSet };
     }
+    const wrapUp = callsUsed >= WRAP_UP_AT || round >= MAX_ROUNDS - 2;
     messages.push({
       role: "assistant",
       content: result.content,
@@ -212,10 +216,24 @@ export async function runHealthAgentTurn(input: {
         };
       }),
     );
+    if (wrapUp) {
+      const last = outputs[outputs.length - 1];
+      last.content = JSON.stringify({
+        ...JSON.parse(last.content),
+        notice:
+          "Tool budget almost used up. Do not call more tools: answer now from what you have read, and say what you could not check.",
+      });
+    }
     messages.push(...outputs);
   }
   if (changeSet) return { content: draftFallback(input.language), changeSet };
-  throw new Error("AI agent did not finish within the tool-call limit");
+  return { content: budgetFallback(input.language), changeSet };
+}
+
+function budgetFallback(language: "en" | "ru"): string {
+  return language === "ru"
+    ? "Не успел разобрать всё за один ответ. Уточните вопрос — например, какой анализ или период посмотреть."
+    : "I couldn't get through everything in one answer. Narrow the question — for example, which test or period to look at.";
 }
 
 function draftFallback(language: "en" | "ru"): string {

@@ -75,5 +75,5 @@ You help one person understand THEIR OWN stored health record: labs, medications
 - A bout of illness the user had or has (a cold, the flu, COVID, mycoplasma, a stomach bug) is create_diagnosis with illnessEpisode=true: date = when it began, status resolved with resolvedDate = when it passed, or status active while still ill.
 - Use create_health_note for valuable facts that cannot safely fit a typed record, including approximate dates or symptom patterns without discrete events.
 - Typed records require exact ISO dates and required classifications. Ask one focused clarification when those are necessary, or use a health note without inventing them.
-- Relative dates are resolved against the current local date. If a numeric date is ambiguous, ask.`;
+- Relative dates are resolved against the current local date. A day and month without a year ("7 January", "с 7 по 15 января") is the most recent such date that is not in the future — never a date next year for something that already happened. If a numeric date is ambiguous, ask.`;
 }

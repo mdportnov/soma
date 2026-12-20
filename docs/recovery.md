@@ -22,23 +22,15 @@ otherwise.
 Inside it: `soma.db` (plaintext, only while the app runs), `soma.db.vault`,
 `attachments/`, `attachments.vault`.
 
-## The most common cause on macOS: an update
+## Keychain access on macOS
 
-Soma is signed **ad-hoc** — it has no paid Apple Developer certificate, on
-purpose (see `docs/releasing.md`). A keychain entry's access control is bound to
-the signature of the app that created it, and every build produces a different
-signature. So after you replace `Soma.app` with a new version, macOS sees a
-_different application_ asking for the key and refuses.
+After an update, macOS may ask you to authorize Soma again. This is especially
+common if you switch signatures or replace an ad-hoc build. Choose **Try again**
+in Soma and respond in the macOS dialog. **Allow** grants one request.
+**Always Allow** remembers the choice for this item and application identity.
 
-Your key and your data are untouched. Read the key yourself:
-
-```sh
-security find-generic-password -s com.soma.health -a db-encryption-key -w
-```
-
-Approve the prompt, and paste the 64-character result into the "Recovery key"
-box on Soma's recovery screen. Then save it somewhere — this will happen again
-on the next update until Soma is signed with a real certificate.
+If the system cannot find or release the key, choose **More options** if shown.
+Enter a saved recovery key in the recovery screen. Keep it in a password manager.
 
 Settings → Database encryption shows the same key at any time under **Show
 recovery key**, and offers it automatically when you first turn keychain mode

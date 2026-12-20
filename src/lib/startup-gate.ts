@@ -19,8 +19,6 @@
 
 export type VaultMode = "keychain" | "passphrase";
 
-export type KeychainKeyStatus = "present" | "missing" | "unavailable";
-
 export type VaultState = {
   vaultExists: boolean;
   plaintextExists: boolean;
@@ -30,8 +28,6 @@ export type VaultState = {
   mode: VaultMode | null;
   headerReadable: boolean;
   headerError: string | null;
-  keychainKeyStatus: KeychainKeyStatus;
-  keychainError: string | null;
   /** Absolute path of Soma's data directory, for the recovery screen. */
   dataDir: string;
 };
@@ -127,21 +123,21 @@ export function planStartup(state: VaultState): StartupPlan {
     return { action: "boot", restoreAttachments: state.attachmentsVaultExists };
   }
 
-  switch (state.keychainKeyStatus) {
-    case "present":
-      return { action: "unlockKeychain" };
-    case "missing":
-      return { action: "blocked", reason: "keyMissing", detail: null };
-    case "unavailable":
-      return { action: "blocked", reason: "keyUnavailable", detail: state.keychainError };
-  }
+  return { action: "unlockKeychain" };
 }
 
 /**
  * The plan after an unlock attempt failed. Always blocked — an unlock that did
  * not work is never a reason to continue into an empty database.
  */
-export function planAfterFailedUnlock(error: unknown): StartupPlan {
+export function planAfterFailedUnlock(error: unknown): Extract<StartupPlan, { action: "blocked" }> {
+  if (typeof error === "object" && error && "reason" in error) {
+    const { reason } = error;
+    if (reason === "keyMissing" || reason === "keyUnavailable" || reason === "unlockFailed") {
+      const detail = "detail" in error && typeof error.detail === "string" ? error.detail : null;
+      return { action: "blocked", reason, detail };
+    }
+  }
   return {
     action: "blocked",
     reason: "unlockFailed",
@@ -149,14 +145,6 @@ export function planAfterFailedUnlock(error: unknown): StartupPlan {
   };
 }
 
-/**
- * Whether the ad-hoc-signing explanation applies. Soma ships without a paid
- * Apple Developer certificate, so each build is signed ad-hoc and macOS treats
- * an updated Soma as a *different* application — one the keychain entry's ACL
- * does not name. The key is untouched; the OS simply will not hand it to the
- * new binary. This will happen to every keychain-mode user on every update, so
- * the explanation belongs on screen rather than in a support thread.
- */
 export function isMacKeychainSigningCase(
   plan: StartupPlan,
   platform: string = typeof navigator === "undefined" ? "" : navigator.platform,

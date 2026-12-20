@@ -24,10 +24,23 @@ import { INTERESTS_EVENT } from "@/lib/interests";
 import { DASHBOARD_PREFS_EVENT } from "@/lib/dashboard-prefs";
 import { NOTIFICATION_PREFS_EVENT } from "@/lib/notifications";
 import { hydratePersonalizationFromDb, syncPersonalizationToDb } from "@/lib/personalization";
+import { KeychainScreen } from "@/components/app/KeychainScreen";
 import { Loading } from "@/components/app/Loading";
 import { UnlockScreen } from "@/components/app/UnlockScreen";
 import { VaultBlockedScreen } from "@/components/app/VaultBlockedScreen";
 import { Onboarding } from "@/pages/Onboarding";
+
+function afterPaint() {
+  return new Promise<void>((resolve) => {
+    const timeout = window.setTimeout(resolve, 200);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        window.clearTimeout(timeout);
+        resolve();
+      }),
+    );
+  });
+}
 
 type AppState = { profileId: number };
 
@@ -63,6 +76,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   /** True when a crashed session left a newer plaintext DB next to the vault. */
   const hadPlaintext = React.useRef(false);
   const cancelled = React.useRef(false);
+  const resolving = React.useRef(false);
   const stopScheduler = React.useRef<(() => void) | null>(null);
 
   const boot = React.useCallback(async () => {
@@ -86,25 +100,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setPlan(next);
       switch (next.action) {
         case "boot":
-          if (next.restoreAttachments) {
-            // Best effort: the ciphertext survives a failure here, and a
-            // missing PDF must never stop someone reaching their records.
-            await restoreAttachments().catch((e) =>
-              console.error("Sealed attachments could not be restored:", e),
-            );
+        case "unlockKeychain": {
+          if (next.action === "unlockKeychain" || next.restoreAttachments) {
+            try {
+              await afterPaint();
+              if (cancelled.current) return;
+              if (next.action === "unlockKeychain") await unlockKeychain();
+              else await restoreAttachments();
+            } catch (error) {
+              const failure = planAfterFailedUnlock(error);
+              if (next.action === "unlockKeychain" || failure.reason !== "unlockFailed") {
+                setPlan(failure);
+                return;
+              }
+              console.error("Sealed attachments could not be restored:", error);
+            }
+            if (cancelled.current) return;
+            setPlan({ action: "boot", restoreAttachments: false });
           }
           await boot();
           return;
-        case "unlockKeychain":
-          try {
-            await unlockKeychain();
-          } catch (e) {
-            console.error("Keychain unlock failed:", e);
-            setPlan(planAfterFailedUnlock(e));
-            return;
-          }
-          await boot();
-          return;
+        }
         // Both of these render a screen and wait for the user.
         case "promptPassphrase":
           hadPlaintext.current = next.verifyOnly;
@@ -117,7 +133,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   /** Re-reads the disk and starts over. Also the "Try again" button. */
-  const resolve = React.useCallback(async () => {
+  const resolveStartup = React.useCallback(async () => {
     setPlan(null);
     let next: StartupPlan;
     try {
@@ -141,6 +157,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setError(e instanceof Error ? e.message : String(e));
     }
   }, [execute]);
+
+  const resolve = React.useCallback(async () => {
+    if (resolving.current) return;
+    resolving.current = true;
+    try {
+      await resolveStartup();
+    } finally {
+      resolving.current = false;
+    }
+  }, [resolveStartup]);
 
   React.useEffect(() => {
     cancelled.current = false;
@@ -233,6 +259,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }
 
   if (plan?.action === "promptPassphrase") return <UnlockScreen onUnlock={handleUnlock} />;
+
+  if (plan?.action === "unlockKeychain" || (plan?.action === "boot" && plan.restoreAttachments)) {
+    return <KeychainScreen attachments={plan.action === "boot"} />;
+  }
 
   if (!state || onboarded === null) return <Loading label={t("loading.openingDatabase")} />;
 

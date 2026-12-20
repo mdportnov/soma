@@ -1,20 +1,3 @@
-//! The OS-keychain side of keychain-mode vaults.
-//!
-//! Keychain mode stores a random 32-byte data key as hex under
-//! `com.soma.health / db-encryption-key`. The distinction this module exists to
-//! preserve is between **absent** and **unreadable**:
-//!
-//! - absent (`KeyStatus::Missing`) — encryption was never enabled, or the key
-//!   was deleted. There is nothing to recover with.
-//! - unreadable (`KeyStatus::Unavailable`) — the key is *there* and the OS
-//!   refused to hand it over. On macOS this is the routine consequence of Soma
-//!   being ad-hoc signed: the keychain ACL is bound to the code signature, and
-//!   every rebuild produces a different signature, so a freshly installed
-//!   update is a stranger to its own key.
-//!
-//! Collapsing those two into one boolean is what let a recoverable situation
-//! look like a first run. They stay separate all the way to the UI.
-
 use keyring::Entry;
 
 pub const SERVICE: &str = "com.soma.health";
@@ -22,47 +5,36 @@ pub const SERVICE: &str = "com.soma.health";
 pub const KEY_USER: &str = "db-encryption-key";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum KeyStatus {
-    /// The key was read successfully.
-    Present,
-    /// The keychain answered, and there is no such entry.
+pub enum ReadError {
     Missing,
-    /// The keychain refused. The key may well still be there.
     Unavailable(String),
+    Invalid(String),
 }
 
 fn entry() -> Result<Entry, String> {
     Entry::new(SERVICE, KEY_USER).map_err(|e| e.to_string())
 }
 
-/// Read-only status probe. Never creates anything.
-pub fn status() -> KeyStatus {
-    let entry = match entry() {
-        Ok(e) => e,
-        Err(e) => return KeyStatus::Unavailable(e),
-    };
-    match entry.get_password() {
-        Ok(_) => KeyStatus::Present,
-        Err(keyring::Error::NoEntry) => KeyStatus::Missing,
-        Err(e) => KeyStatus::Unavailable(e.to_string()),
+fn decode_entry(result: Result<String, keyring::Error>) -> Result<[u8; 32], ReadError> {
+    match result {
+        Ok(hex) => parse_key(&hex).map_err(ReadError::Invalid),
+        Err(keyring::Error::NoEntry) => Err(ReadError::Missing),
+        Err(e) => Err(ReadError::Unavailable(e.to_string())),
     }
 }
 
-/// Reads the 32-byte data key. The error text distinguishes "no key" from "the
-/// OS would not give it to us", because only the second one is worth retrying.
+pub fn read_key_detailed() -> Result<[u8; 32], ReadError> {
+    decode_entry(entry().map_err(ReadError::Unavailable)?.get_password())
+}
+
 pub fn read_key() -> Result<[u8; 32], String> {
-    let hex = match entry()?.get_password() {
-        Ok(h) => h,
-        Err(keyring::Error::NoEntry) => {
-            return Err("No database key in the keychain".into());
+    read_key_detailed().map_err(|e| match e {
+        ReadError::Missing => "No database key in the keychain".into(),
+        ReadError::Unavailable(e) => {
+            format!("The keychain refused to release the database key: {e}")
         }
-        Err(e) => {
-            return Err(format!(
-                "The keychain refused to release the database key: {e}"
-            ))
-        }
-    };
-    parse_key(&hex)
+        ReadError::Invalid(e) => e,
+    })
 }
 
 /// Reads the key, or mints and stores a fresh random one. Only ever called when
@@ -123,6 +95,26 @@ pub fn from_hex(s: &str) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keychain_outcomes_remain_distinct() {
+        assert_eq!(
+            decode_entry(Err(keyring::Error::NoEntry)),
+            Err(ReadError::Missing)
+        );
+        assert!(matches!(
+            decode_entry(Err(keyring::Error::Invalid(
+                "entry".into(),
+                "denied".into()
+            ))),
+            Err(ReadError::Unavailable(_))
+        ));
+        assert!(matches!(
+            decode_entry(Ok("abc".into())),
+            Err(ReadError::Invalid(_))
+        ));
+        assert_eq!(decode_entry(Ok(to_hex(&[7; 32]))), Ok([7; 32]));
+    }
 
     #[test]
     fn hex_round_trips() {

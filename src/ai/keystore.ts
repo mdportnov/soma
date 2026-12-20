@@ -5,16 +5,37 @@ import { invoke } from "@tauri-apps/api/core";
  * never in SQLite, never in a plain config file (§5, §8).
  */
 
+export function storedKeyHint(providerId: string): boolean | null {
+  try {
+    const value = localStorage.getItem(`soma.aiKeyPresent.${providerId}`);
+    return value === null ? null : value === "1";
+  } catch {
+    return null;
+  }
+}
+
+function rememberKey(providerId: string, present: boolean) {
+  try {
+    localStorage.setItem(`soma.aiKeyPresent.${providerId}`, present ? "1" : "0");
+  } catch {
+    return;
+  }
+}
+
 export async function setApiKey(providerId: string, key: string): Promise<void> {
   await invoke("keychain_set", { provider: providerId, key });
+  rememberKey(providerId, true);
 }
 
 export async function getApiKey(providerId: string): Promise<string | null> {
-  return invoke<string | null>("keychain_get", { provider: providerId });
+  const key = await invoke<string | null>("keychain_get", { provider: providerId });
+  rememberKey(providerId, !!key);
+  return key;
 }
 
 export async function deleteApiKey(providerId: string): Promise<void> {
   await invoke("keychain_delete", { provider: providerId });
+  rememberKey(providerId, false);
 }
 
 /** Whether the OS keychain can actually store secrets right now (live probe). */

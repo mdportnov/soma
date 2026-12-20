@@ -193,7 +193,10 @@ async function runIfDue(): Promise<void> {
  * across remounts (StrictMode double-invoke, HMR).
  */
 export function initBackupScheduler(): () => void {
-  void runIfDue();
+  const catchUp = setTimeout(() => void runIfDue(), 15_000);
   const id = setInterval(() => void runIfDue(), 6 * 60 * 60 * 1000);
-  return () => clearInterval(id);
+  return () => {
+    clearTimeout(catchUp);
+    clearInterval(id);
+  };
 }

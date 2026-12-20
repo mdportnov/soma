@@ -6,10 +6,9 @@
  * to grow (encryption, backup, MCP) without scattering more ad-hoc checks.
  */
 
-import { getConfiguredProvider } from "@/ai";
+import { hasAiConfiguration } from "@/ai";
 
 export type SetupStatus = {
-  /** A usable AI provider + model + key are all present. */
   aiConfigured: boolean;
 };
 
@@ -17,11 +16,11 @@ export type SetupStatus = {
 export const SETUP_STATE_EVENT = "soma:setup-state";
 
 export async function getSetupStatus(): Promise<SetupStatus> {
-  return { aiConfigured: !!(await getConfiguredProvider()) };
+  return { aiConfigured: hasAiConfiguration() };
 }
 
 export async function isAiConfigured(): Promise<boolean> {
-  return !!(await getConfiguredProvider());
+  return hasAiConfiguration();
 }
 
 /** Announce that setup state may have changed (e.g. an API key was saved). */

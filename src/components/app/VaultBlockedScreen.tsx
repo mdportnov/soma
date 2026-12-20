@@ -7,23 +7,6 @@ import { Input } from "@/components/ui/input";
 import { isMacKeychainSigningCase, type BlockedReason, type StartupPlan } from "@/lib/startup-gate";
 import logo from "@/assets/logo.svg";
 
-/**
- * Shown when Soma has found encrypted data it cannot open.
- *
- * This screen exists because of what used to happen instead: the app quietly
- * created an empty database and offered onboarding, and the user concluded
- * their medical history was gone. Everything here follows from that.
- *
- *  - It states plainly that the data is still on disk and that Soma has not
- *    deleted or changed anything. That sentence is the most important pixel on
- *    the screen.
- *  - It names the *likely cause* rather than the error code, because for the
- *    common case the cause is specific, unobvious, and not the user's fault:
- *    Soma is ad-hoc signed, so an update is a different application as far as
- *    macOS is concerned, and the keychain will not hand the new one the key.
- *  - It offers ways out in the order a person would try them, and ends with the
- *    one that always works: the offline `soma-recover` tool.
- */
 export function VaultBlockedScreen({
   plan,
   dataDir,
@@ -65,7 +48,31 @@ export function VaultBlockedScreen({
 
   const signingCase = isMacKeychainSigningCase(plan);
   const canQuarantine = plan.reason === "plaintextSuspicious";
-  const canUseKey = plan.reason !== "vaultUnreadable" && plan.reason !== "probeFailed";
+  const canUseKey =
+    !canQuarantine && plan.reason !== "vaultUnreadable" && plan.reason !== "probeFailed";
+
+  const [showRecovery, setShowRecovery] = React.useState(false);
+  if (plan.reason === "keyUnavailable" && !showRecovery) {
+    return (
+      <main className="flex h-screen flex-col items-center justify-center px-6 text-center">
+        <img src={logo} alt="Soma" className="size-9" />
+        <h1 role="alert" className="mt-5 text-xl font-semibold tracking-tight">
+          {t("keyAccess.blocked")}
+        </h1>
+        <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">
+          {t("vaultBlocked.cause.keyUnavailable")}
+        </p>
+        <div className="mt-6 flex gap-2">
+          <Button variant="ghost" onClick={() => setShowRecovery(true)}>
+            {t("keyAccess.more")}
+          </Button>
+          <Button onClick={() => void run("retry", onRetry)} disabled={busy !== null}>
+            <RefreshCw /> {t("vaultBlocked.retry")}
+          </Button>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <div className="flex h-screen items-center justify-center overflow-y-auto p-6">
@@ -123,6 +130,7 @@ export function VaultBlockedScreen({
               </label>
               <Input
                 id="recovery-key"
+                type="password"
                 value={keyHex}
                 onChange={(e) => setKeyHex(e.target.value)}
                 placeholder={t("vaultBlocked.keyPlaceholder")}

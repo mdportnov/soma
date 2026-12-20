@@ -20,8 +20,6 @@ const plain: VaultState = {
   mode: null,
   headerReadable: true,
   headerError: null,
-  keychainKeyStatus: "missing",
-  keychainError: null,
   dataDir: "/tmp/com.soma.health",
 };
 
@@ -34,7 +32,6 @@ const locked: VaultState = {
   vaultSize: 946_242,
   attachmentsVaultExists: true,
   mode: "keychain",
-  keychainKeyStatus: "present",
 };
 
 /** A crashed session: the vault is still there and a full live database too. */
@@ -64,8 +61,6 @@ describe("planStartup", () => {
 
   it("never boots a fresh database while a vault is on disk", () => {
     const hostile: VaultState[] = [
-      { ...locked, keychainKeyStatus: "missing" },
-      { ...locked, keychainKeyStatus: "unavailable", keychainError: "denied" },
       { ...locked, headerReadable: false, mode: null, headerError: "truncated" },
       { ...locked, mode: null },
     ];
@@ -84,24 +79,20 @@ describe("planStartup", () => {
     });
   });
 
-  it("names the keychain key missing and unavailable as different problems", () => {
-    expect(reasonOf(planStartup({ ...locked, keychainKeyStatus: "missing" }))).toBe("keyMissing");
-    expect(reasonOf(planStartup({ ...locked, keychainKeyStatus: "unavailable" }))).toBe(
-      "keyUnavailable",
-    );
-  });
-
-  it("passes the keychain error through so the screen can show it", () => {
-    const plan = planStartup({
-      ...locked,
-      keychainKeyStatus: "unavailable",
-      keychainError: "User interaction is not allowed.",
-    });
-    expect(plan).toEqual({
+  it("preserves structured errors from the single unlock attempt", () => {
+    for (const reason of ["keyMissing", "keyUnavailable", "unlockFailed"]) {
+      expect(planAfterFailedUnlock({ reason, detail: "diagnostic" })).toEqual({
+        action: "blocked",
+        reason,
+        detail: "diagnostic",
+      });
+    }
+    expect(planAfterFailedUnlock({ reason: "keyMissing" })).toEqual({
       action: "blocked",
-      reason: "keyUnavailable",
-      detail: "User interaction is not allowed.",
+      reason: "keyMissing",
+      detail: null,
     });
+    expect(planAfterFailedUnlock({ reason: "boot" }).action).toBe("blocked");
   });
 
   it("blocks on an unreadable vault header and reports why", () => {
@@ -121,7 +112,7 @@ describe("planStartup", () => {
   // ── passphrase mode ──────────────────────────────────────────────────────
 
   it("always prompts in passphrase mode", () => {
-    expect(planStartup({ ...locked, mode: "passphrase", keychainKeyStatus: "missing" })).toEqual({
+    expect(planStartup({ ...locked, mode: "passphrase" })).toEqual({
       action: "promptPassphrase",
       verifyOnly: false,
     });

@@ -76,16 +76,26 @@ fn db_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 
 // ── state ─────────────────────────────────────────────────────────────────────
 
-/// Why the keychain key could not be used. Kept distinct from "there is no key"
-/// because the two call for opposite reactions: a missing key means encryption
-/// was never on, while a refused one means the data is there and the OS is in
-/// the way — on macOS, almost always because the app was re-signed.
-#[derive(Serialize, PartialEq, Eq, Debug)]
-#[serde(rename_all = "camelCase")]
-pub enum KeychainKeyStatus {
-    Present,
-    Missing,
-    Unavailable,
+#[derive(Serialize, Debug)]
+#[serde(tag = "reason", content = "detail", rename_all = "camelCase")]
+pub enum UnlockError {
+    KeyMissing,
+    KeyUnavailable(String),
+    UnlockFailed(String),
+}
+
+impl From<String> for UnlockError {
+    fn from(error: String) -> Self {
+        Self::UnlockFailed(error)
+    }
+}
+
+fn startup_key() -> Result<[u8; 32], UnlockError> {
+    keychain::read_key_detailed().map_err(|error| match error {
+        keychain::ReadError::Missing => UnlockError::KeyMissing,
+        keychain::ReadError::Unavailable(e) => UnlockError::KeyUnavailable(e),
+        keychain::ReadError::Invalid(e) => UnlockError::UnlockFailed(e),
+    })
 }
 
 #[derive(Serialize)]
@@ -113,10 +123,6 @@ pub struct VaultState {
     header_readable: bool,
     /// Set when the vault exists but its header would not parse.
     header_error: Option<String>,
-    /// Whether the keychain data key is present, absent, or refused.
-    keychain_key_status: KeychainKeyStatus,
-    /// Detail when the keychain refused (for the diagnostics panel).
-    keychain_error: Option<String>,
     /// Absolute path of the directory holding all of the above, so a recovery
     /// screen can point the user at their own files instead of describing them.
     data_dir: String,
@@ -129,10 +135,10 @@ pub struct VaultState {
 /// job is to refuse to boot on anything ambiguous, and it cannot do that if
 /// this function launders "I could not tell" into "there is nothing here".
 #[tauri::command]
-pub fn vault_state(app: tauri::AppHandle) -> Result<VaultState, String> {
+pub async fn vault_state(app: tauri::AppHandle) -> Result<VaultState, String> {
     let vault = vault_path(&app)?;
     let db = db_path(&app)?;
-    let vault_exists = vault.exists();
+    let vault_exists = vault.try_exists().map_err(|e| e.to_string())?;
 
     let (mode, header_readable, header_error) = if vault_exists {
         match fs::read(&vault).map_err(|e| e.to_string()) {
@@ -152,37 +158,25 @@ pub fn vault_state(app: tauri::AppHandle) -> Result<VaultState, String> {
         (None, true, None)
     };
 
-    let (keychain_key_status, keychain_error) = match keychain::status() {
-        keychain::KeyStatus::Present => (KeychainKeyStatus::Present, None),
-        keychain::KeyStatus::Missing => (KeychainKeyStatus::Missing, None),
-        keychain::KeyStatus::Unavailable(e) => {
-            log::error!("vault: the keychain refused the database key: {e}");
-            (KeychainKeyStatus::Unavailable, Some(e))
-        }
-    };
-
     let size_of = |p: &std::path::Path| fs::metadata(p).map(|m| m.len()).unwrap_or(0);
     let state = VaultState {
         vault_exists,
-        plaintext_exists: db.exists(),
+        plaintext_exists: db.try_exists().map_err(|e| e.to_string())?,
         plaintext_size: size_of(&db),
         vault_size: size_of(&vault),
         attachments_vault_exists: attachments_vault_path(&app)?.exists(),
         mode,
         header_readable,
         header_error,
-        keychain_key_status,
-        keychain_error,
         data_dir: config_dir(&app)?.to_string_lossy().into_owned(),
     };
     log::info!(
-        "vault: state vault={} plaintext={} attachments_vault={} mode={:?} header_ok={} key={:?}",
+        "vault: state vault={} plaintext={} attachments_vault={} mode={:?} header_ok={}",
         state.vault_exists,
         state.plaintext_exists,
         state.attachments_vault_exists,
         state.mode,
         state.header_readable,
-        state.keychain_key_status,
     );
     Ok(state)
 }
@@ -416,12 +410,6 @@ pub fn vault_enable_passphrase(
 
 /// Hands the frontend the raw 32-byte keychain key as hex, so the user can
 /// write down a recovery code while the key is still readable.
-///
-/// This exists because of how keychain mode actually fails: the key is bound to
-/// the app's code signature, Soma is ad-hoc signed, and every update therefore
-/// arrives as a different application that the OS will not hand the key to. A
-/// user with this string on paper is ten seconds from their data; a user
-/// without it is dependent on a keychain that has already let them down.
 #[tauri::command]
 pub fn vault_recovery_key() -> Result<String, String> {
     let key = keychain::read_key()?;
@@ -455,12 +443,17 @@ fn write_plaintext_db(app: &tauri::AppHandle, plain: &[u8]) -> Result<(), String
 /// Decrypts the vault into the live `soma.db` using the keychain key. Called at
 /// startup (keychain mode) before the SQLite plugin opens the database.
 #[tauri::command]
-pub fn vault_unlock_keychain(app: tauri::AppHandle) -> Result<(), String> {
+pub async fn vault_unlock_keychain(app: tauri::AppHandle) -> Result<(), UnlockError> {
     log::info!("vault: unlocking with the keychain key");
     let raw = fs::read(vault_path(&app)?).map_err(|e| format!("read vault: {e}"))?;
-    let header = format::parse_header(&raw)?;
-    let key = keychain::read_key().inspect_err(|e| log::error!("vault: unlock failed: {e}"))?;
-    unlock_with(&app, &raw, &header, Unlock::Key(&key))
+    let header = format::parse_header(&raw).map_err(|e| e.to_string())?;
+    let key = startup_key()?;
+    if db_path(&app)?.try_exists().map_err(|e| e.to_string())? {
+        return Err("A live database appeared during unlock. Try again."
+            .to_string()
+            .into());
+    }
+    unlock_with(&app, &raw, &header, Unlock::Key(&key)).map_err(Into::into)
 }
 
 /// Decrypts the vault into `soma.db` using a passphrase. A wrong passphrase is
@@ -480,6 +473,15 @@ pub fn vault_unlock_passphrase(app: tauri::AppHandle, passphrase: String) -> Res
 pub fn vault_unlock_with_key(app: tauri::AppHandle, key_hex: String) -> Result<(), String> {
     log::info!("vault: unlocking with a supplied recovery key");
     let key = keychain::parse_key(&key_hex)?;
+    if db_path(&app)?.try_exists().map_err(|e| e.to_string())? {
+        if attachments_vault_path(&app)?
+            .try_exists()
+            .map_err(|e| e.to_string())?
+        {
+            return restore_attachments(&app, Unlock::Key(&key), KeepExisting::Yes);
+        }
+        return Err("A live database is present. Retry before recovery.".into());
+    }
     let raw = fs::read(vault_path(&app)?).map_err(|e| format!("read vault: {e}"))?;
     let header = format::parse_header(&raw)?;
     unlock_with(&app, &raw, &header, Unlock::Key(&key))
@@ -548,17 +550,18 @@ pub fn vault_quarantine_plaintext(app: tauri::AppHandle) -> Result<String, Strin
 /// gone from the UI while the ciphertext sits right there. Pass the passphrase
 /// in passphrase mode; omit it to use the keychain key.
 #[tauri::command]
-pub fn vault_restore_attachments(
+pub async fn vault_restore_attachments(
     app: tauri::AppHandle,
     passphrase: Option<String>,
-) -> Result<(), String> {
+) -> Result<(), UnlockError> {
     match passphrase {
         Some(p) => restore_attachments(&app, Unlock::Passphrase(&p), KeepExisting::Yes),
         None => {
-            let key = keychain::read_key()?;
+            let key = startup_key()?;
             restore_attachments(&app, Unlock::Key(&key), KeepExisting::Yes)
         }
     }
+    .map_err(Into::into)
 }
 
 /// Verifies a passphrase against the vault WITHOUT writing `soma.db`. Used on an

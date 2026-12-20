@@ -3,6 +3,34 @@ import { ArrowLeft } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { Breadcrumbs } from "@/components/app/Breadcrumbs";
 import { useGoTo, usePageNav, type PageNav } from "@/app/navigation";
+import type { BackTarget } from "@/app/nav-journal";
+import { isEditableTarget } from "@/lib/utils";
+
+const OVERLAY_SELECTOR =
+  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-expanded="true"][aria-haspopup]';
+
+/**
+ * Escape on a detail page steps up one level, like the header's back arrow.
+ * Bubble-phase on window, so every overlay that handles Escape itself (dialogs,
+ * menus, the palette) has already had the event and either marked it handled or
+ * is still in the DOM; typing and modified presses are left alone.
+ */
+function useEscapeBack(back: BackTarget | null, goTo: (target: BackTarget) => void) {
+  React.useEffect(() => {
+    if (!back) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.repeat) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
+      if (isEditableTarget(e.target) || (e.target as Partial<HTMLElement>)?.tagName === "SELECT")
+        return;
+      if (document.querySelector(OVERLAY_SELECTOR)) return;
+      e.preventDefault();
+      goTo(back);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [back, goTo]);
+}
 
 export function PageHeader({
   title,
@@ -50,6 +78,7 @@ function NavHeader({
   const { t } = useI18n();
   const goTo = useGoTo();
   const { breadcrumbs, back } = usePageNav(nav);
+  useEscapeBack(back, goTo);
 
   return (
     <>

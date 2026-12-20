@@ -1,10 +1,23 @@
 import * as React from "react";
-import { useParams } from "react-router-dom";
-import { AlertTriangle, Check, Flame, FlaskConical, Pill, Stethoscope, Trash2 } from "lucide-react";
+import { useNavigate, useParams } from "react-router-dom";
+import {
+  AlertTriangle,
+  Check,
+  Flame,
+  FlaskConical,
+  Pencil,
+  Pill,
+  Stethoscope,
+  Trash2,
+} from "lucide-react";
 import { useApp } from "@/app/AppContext";
 import { useQuery } from "@/hooks/useQuery";
 import {
+  countMedicationLogEntries,
+  createMedication,
+  deleteMedication,
   deleteMedicationLogEntry,
+  getLinkedAttachment,
   getMedication,
   getMedicationRelations,
   listAllergies,
@@ -14,6 +27,10 @@ import {
 import type { Allergy, MedicationLog } from "@/db/schema";
 import { matchDrugAllergies } from "@/lib/drug-allergy";
 import { adherenceStats } from "@/lib/adherence";
+import { undoToastCaveat, type UndoCaveat } from "@/lib/undo-scope";
+import { IconAction } from "@/components/app/IconAction";
+import { notifyDataChanged, useDataChanged } from "@/components/app/QuickEntry";
+import { MedicationForm } from "./Medications";
 import { RelatedLinks, type RelatedItem } from "@/components/app/RelatedLinks";
 import { useConfirm } from "@/components/app/Confirm";
 import { useToast } from "@/components/app/Toast";
@@ -31,6 +48,10 @@ export function MedicationDetail() {
   const medicationId = Number(id);
   const { profileId } = useApp();
   const { t } = useI18n();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const { confirmDelete } = useConfirm();
+  const [editOpen, setEditOpen] = React.useState(false);
 
   const { data, loading, reload } = useQuery(async () => {
     const medication = await getMedication(medicationId);
@@ -42,6 +63,7 @@ export function MedicationDetail() {
     ]);
     return { medication, relations, allergies, logs };
   }, [profileId, medicationId]);
+  useDataChanged(() => void reload());
 
   if (loading || !data) return <Loading />;
   if (!data.medication) return <EmptyState icon={Pill} title={t("medicationDetail.notFound")} />;
@@ -75,6 +97,37 @@ export function MedicationDetail() {
     });
   }
 
+  const remove = async () => {
+    const { id: _id, ...rest } = medication;
+    const [logCount, attached] = await Promise.all([
+      countMedicationLogEntries(medication.id),
+      getLinkedAttachment("medication", medication.id),
+    ]);
+    const caveats: UndoCaveat[] = [
+      ...(logCount > 0 ? (["log"] as const) : []),
+      ...(attached ? (["file"] as const) : []),
+    ];
+    const ok = await confirmDelete({
+      entity: "medication",
+      name: medication.name,
+      cascade: [{ key: "medicationLog", count: logCount }],
+      undoable: true,
+      undoCaveats: caveats,
+    });
+    if (!ok) return;
+    await deleteMedication(medication.id);
+    notifyDataChanged();
+    navigate("/medications");
+    toast.showUndo(
+      t("toasts.deleted", { name: medication.name }),
+      async () => {
+        await createMedication(rest);
+        notifyDataChanged();
+      },
+      { caveat: undoToastCaveat(t, caveats) },
+    );
+  };
+
   return (
     <>
       <PageHeader
@@ -82,9 +135,22 @@ export function MedicationDetail() {
         title={medication.name}
         description={medication.purpose ?? undefined}
         actions={
-          <Badge variant={medication.type === "drug" ? "default" : "success"}>
-            {t(`types.${medication.type}`)}
-          </Badge>
+          <>
+            <Badge variant={medication.type === "drug" ? "default" : "success"}>
+              {t(`types.${medication.type}`)}
+            </Badge>
+            <IconAction
+              label={t("common.edit")}
+              icon={<Pencil />}
+              onClick={() => setEditOpen(true)}
+            />
+            <IconAction
+              label={t("common.delete")}
+              icon={<Trash2 />}
+              destructive
+              onClick={() => void remove()}
+            />
+          </>
         }
       />
 
@@ -129,6 +195,19 @@ export function MedicationDetail() {
         active={medication.endDate == null}
         logs={logs}
         onChange={reload}
+      />
+
+      <MedicationForm
+        open={editOpen}
+        editing={medication}
+        allergies={allergies}
+        profileId={profileId}
+        onClose={() => setEditOpen(false)}
+        onSaved={(name, wasEdit) => {
+          setEditOpen(false);
+          notifyDataChanged();
+          toast.show(t(wasEdit ? "toasts.updated" : "toasts.added", { name }));
+        }}
       />
     </>
   );

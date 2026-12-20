@@ -1,7 +1,14 @@
-import { useParams } from "react-router-dom";
-import { FlaskConical, Pill, Stethoscope } from "lucide-react";
+import * as React from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { FlaskConical, Pencil, Pill, Stethoscope, Trash2 } from "lucide-react";
+import { useApp } from "@/app/AppContext";
 import { useQuery } from "@/hooks/useQuery";
-import { getDiagnosis, getDiagnosisRelations } from "@/db/repos";
+import { createDiagnosis, deleteDiagnosis, getDiagnosis, getDiagnosisRelations } from "@/db/repos";
+import { IconAction } from "@/components/app/IconAction";
+import { useConfirm } from "@/components/app/Confirm";
+import { useToast } from "@/components/app/Toast";
+import { notifyDataChanged, useDataChanged } from "@/components/app/QuickEntry";
+import { DiagnosisForm } from "./Diagnoses";
 import { RelatedLinks, type RelatedItem } from "@/components/app/RelatedLinks";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Loading } from "@/components/app/Loading";
@@ -18,13 +25,19 @@ export function DiagnosisDetail() {
   const { id } = useParams();
   const diagnosisId = Number(id);
   const { t, lang } = useI18n();
+  const { profileId } = useApp();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const { confirmDelete } = useConfirm();
+  const [editOpen, setEditOpen] = React.useState(false);
 
-  const { data, loading } = useQuery(async () => {
+  const { data, loading, reload } = useQuery(async () => {
     const diagnosis = await getDiagnosis(diagnosisId);
     if (!diagnosis) return { diagnosis: null, relations: null };
     const relations = await getDiagnosisRelations(diagnosis);
     return { diagnosis, relations };
   }, [diagnosisId]);
+  useDataChanged(() => void reload());
 
   if (loading || !data) return <Loading />;
   if (!data.diagnosis)
@@ -59,6 +72,25 @@ export function DiagnosisDetail() {
     todayISO(),
   );
 
+  const remove = async () => {
+    const { id: _id, ...rest } = diagnosis;
+    const name = diagnosisLabel(diagnosis, lang);
+    const ok = await confirmDelete({
+      entity: "diagnosis",
+      name,
+      dateLabel: formatDate(diagnosis.date),
+      undoable: true,
+    });
+    if (!ok) return;
+    await deleteDiagnosis(diagnosis.id);
+    notifyDataChanged();
+    navigate("/diagnoses");
+    toast.showUndo(t("toasts.deleted", { name }), async () => {
+      await createDiagnosis(rest);
+      notifyDataChanged();
+    });
+  };
+
   return (
     <>
       <PageHeader
@@ -66,19 +98,32 @@ export function DiagnosisDetail() {
         title={diagnosisLabel(diagnosis, lang)}
         description={diagnosis.icdCode ? `ICD ${diagnosis.icdCode}` : undefined}
         actions={
-          <Badge
-            variant={
-              diagnosis.status === "active"
-                ? "warning"
-                : diagnosis.status === "resolved"
-                  ? "success"
-                  : "secondary"
-            }
-          >
-            {episode && diagnosis.status === "active"
-              ? t("illness.ill")
-              : t(`status.${diagnosis.status}`)}
-          </Badge>
+          <>
+            <Badge
+              variant={
+                diagnosis.status === "active"
+                  ? "warning"
+                  : diagnosis.status === "resolved"
+                    ? "success"
+                    : "secondary"
+              }
+            >
+              {episode && diagnosis.status === "active"
+                ? t("illness.ill")
+                : t(`status.${diagnosis.status}`)}
+            </Badge>
+            <IconAction
+              label={t("common.edit")}
+              icon={<Pencil />}
+              onClick={() => setEditOpen(true)}
+            />
+            <IconAction
+              label={t("common.delete")}
+              icon={<Trash2 />}
+              destructive
+              onClick={() => void remove()}
+            />
+          </>
         }
       />
 
@@ -123,6 +168,17 @@ export function DiagnosisDetail() {
           <RelatedLinks title={t("related.title")} items={relatedItems} />
         </CardContent>
       </Card>
+
+      <DiagnosisForm
+        open={editOpen}
+        editing={diagnosis}
+        profileId={profileId}
+        onClose={() => setEditOpen(false)}
+        onSaved={() => {
+          setEditOpen(false);
+          notifyDataChanged();
+        }}
+      />
     </>
   );
 }

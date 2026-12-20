@@ -7,6 +7,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Search lab panels by date, place, lab, specimen, biomarker alias or printed label.
+  Open matching readings directly and filter for pending reviews, out-of-range
+  readings or results without an assessment. The archive remembers the selection
+  when navigating back.
+- Select two panels from the archive, swap them, or show only shared markers.
+  Each reading now has its own status. The dashboard opens the remaining review
+  or the filtered queue, and finishing a panel links to the next pending one.
+- Edit the lab's printed reference range on an existing result.
+- Load each AI provider's current model list from its API, so new models show up
+  without an app update. Recommended models are picked automatically (newest
+  Sonnet, Gemini Flash, GPT and so on). Models are grouped into "reads documents",
+  "text only" and "unknown". Embedding, speech and image models sit behind
+  "Show all". Any model id can still be typed. Deprecated, retiring or delisted
+  selections are flagged, and the list is cached for offline use. Keys are read
+  from the keychain only when you save, test or refresh.
+- Add DeepSeek as a provider. DeepSeek Flash reads photos; PDFs are not supported.
+  Requests run in non-thinking mode, which tool calls in chat require.
+- Run models locally with Ollama or LM Studio. Set the server address (this
+  computer only), detect installed models with their vision and tool support,
+  and test the connection. Ollama cloud models are hidden, so documents never
+  leave the machine. Ollama runs with a 16k context and LM Studio loads a model
+  with 16k when it isn't loaded yet, so long lab reports aren't cut off; a
+  report that still overflows is reported instead of half-read.
+
+### Changed
+
+- Keep OpenRouter reasoning models' thinking across tool calls in chat.
+- Allow text-only models for chat. Document import explains when the selected
+  model can't read images, and hides PDFs when the model reads photos only.
+- Check the vault files before requesting Keychain access and fetch the key once
+  per unlock attempt. Explain the system dialog and offer a retry on denial.
+- Read AI keys only for AI actions or an explicit key test. Delay overdue backup
+  checks by 15 seconds so they do not compete with database unlock.
+- Match active medication cards to the timeline colors, with notes below the dose
+  and compact actions next to the dates.
+
+- The dashboard groups pending reviews and alerts. Recent activity and timeline
+  events open the corresponding records.
+- Compact windows keep lab values, status and actions in view. Long lists of
+  changes expand on demand. Verification makes room for results when no source
+  file is attached.
+
+### Fixed
+
+- The dashboard surfaces out-of-range results even on the first draw. Panels
+  containing only findings no longer enter the review queue. Search opens the
+  right finding even when a numeric result has the same ID.
+- Thresholds retain their precision and no longer appear as exact readings on
+  biomarker cards. Changes are suppressed when units cannot be normalized.
+  Panel reference ranges reflect the profile at collection. Editing a date
+  preserves alternate-scale flags.
+- Editing a finding updates its numeric value. Undo restores panel rows and
+  findings together. Expiring a search highlight no longer resets open forms.
+- The biomarker list loads histories in one query. The dashboard reuses timeline
+  records instead of fetching the same lists twice.
+- The macOS packaging script avoids stripping Rust build dependencies by default
+  to prevent misaligned Mach-O string tables on macOS 27.
+
 ## [0.12.0] — 2026-10-17
 
 ### Added

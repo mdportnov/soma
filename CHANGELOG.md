@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Log bouts of illness with when you fell ill and recovered. "Ill now" shows the
+  day count and a one-click "Recovered", and past illnesses are grouped by year
+  with how many times and days you were ill. The dashboard and the AI assistant
+  know about ongoing illnesses, and the MCP `add_diagnosis` tool takes
+  `kind: "episode"`.
+- Pick illnesses and diagnoses from a built-in catalog of about 360 conditions in
+  25 categories, from colds and mycoplasma to tropical and tick-borne infections.
+  Search understands everyday names in both languages ("простуда", "ветрянка",
+  "strep throat"), typos and ICD codes, and fills the ICD code for you. You can
+  still add your own name, and Soma points out when it matches an existing one.
+- Quick entry on the Journal: log weight, blood pressure or a symptom in one line
+  from the overview, with checks for typos, the wrong unit, implausible jumps and
+  a repeated entry for the same day.
 - Search lab panels by date, place, lab, specimen, biomarker alias or printed label.
   Open matching readings directly and filter for pending reviews, out-of-range
   readings or results without an assessment. The archive remembers the selection
